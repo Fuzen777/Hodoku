@@ -7,7 +7,9 @@
   "type": "feature",
   "status": "pending",
   "priority": 5,
-  "labels": [],
+  "labels": [
+    "agent-ready"
+  ],
   "order": 1000.0,
   "parent": null,
   "blocked_by": [],
@@ -19,10 +21,19 @@
       "body": "Scope change, after Fuzen chose \"Standalone app only for now\": in v1 only Hodoku uses the list. It stays a file in the user folder, designed so Tsundoku and Kotodama can join later, and neither app is changed for now. This replaces the parts of the description where all three apps use it.\n\nOpen for the grill: whether Hodoku imports the two apps' existing lists once.",
       "created_at": "2026-12-24T23:16:55Z",
       "updated_at": "2026-12-24T23:16:55Z"
+    },
+    {
+      "id": "0c26ac72-b590-43fc-992d-e5ea0f8cabe1",
+      "author": "Claude",
+      "author_type": "agent",
+      "body": "## Design Decisions (2026-12-25)\n\nWhere these differ from the description, these win: there is no merge of existing lists, and only Hodoku uses the file in v1.\n\n1. **Storage** (Fuzen's choice): plain text file, as in Tsundoku, Kotodama and `Extract-Archives.ps1`. Easy to edit, back up and move to another PC.\n2. **First fill** (Fuzen's choice): no import from other apps. Settings has a box taking one password per line; Fuzen pastes the existing ones in once.\n3. **Scope** (Fuzen's choice): only Hodoku uses the list in v1. Tsundoku and Kotodama are not changed (@HODO-007 and @HODO-008 are parked).\n\n## Split With HODO-003\n\nThis task delivers the list's file format and logic: reading, writing, ordering, skipping duplicates. Its settings box and its save prompt need the window, so they are built with @HODO-003.\n\n## Current State\n\n- **Tsundoku:** `downloads.unpack.passwords` in `settings.json`, plain text (`UnpackSettings` in `core/src/settings.rs`). `normalized_passwords` trims line breaks but keeps spaces, and drops blank lines and duplicates. Tried in the list's order, then the ones used before (`past_passwords` table in `tsundoku.db`, plain text), the archive's site first and the latest first (`KnownPasswords::for_archive` in `core/src/passwords/known.rs`). The list is also tried on links (`for_link`).\n- **Kotodama:** `archive_passwords` in `settings.json`, plain text. The backend strips surrounding spaces and drops duplicates (`backend/routers/settings.py`), and tries them in the list's order (`backend/routers/files.py`). A typed password that works goes to the top (`persistArchivePassword` in `frontend/src/context/ArchiveQueueContext.tsx`).\n- **`PowerShell/Extract-Archives.ps1`:** a `$passwords` array in the script, tried in order.\n\n## Assumed\n\nProposed by Claude and listed to Fuzen by the project's assistant, who reports no objection:\n\n- The file always sits in `%LocalAppData%\\Hodoku`, also for a portable copy, so other apps can find it later.\n- The password that worked most recently is tried first.\n- A typed password has a \"Save for future\" box, ticked by default, and is saved only if it opens the archive.\n- Spaces are kept exactly and duplicates skipped. Lines left empty in the box are ignored.\n- The list is marked as archive passwords only, because Tsundoku also tries its own list on links.\n- Writes are safe when two Hodoku windows save at once: re-read before writing, then replace the file atomically.\n\n## Effort (`s`)\n\nOne small file format with read, write and ordering. No migration.",
+      "created_at": "2026-12-24T23:25:32Z",
+      "updated_at": "2026-12-24T23:25:32Z"
     }
   ],
+  "effort": "s",
   "template": "feature",
   "created_at": "2026-12-24T23:07:09Z",
-  "updated_at": "2026-12-24T23:16:55Z",
+  "updated_at": "2026-12-24T23:25:32Z",
   "closed_at": null
 }
