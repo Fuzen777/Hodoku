@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "id": "HODO-010",
+  "aliases": [],
+  "title": "Create Archives",
+  "description": "## Goal\n\nMake archives from files and folders.\n\n## Behavior\n\n- Create zip and 7z archives through 7-Zip.\n\n## Out of Scope\n\nv1, and making rar archives, which only WinRAR's own tools can do.\n\n## Notes\n\n- **Asked by Fuzen, as relayed by the project's assistant:** wanted after v1.\n- **Proposed by Claude, not confirmed:** zip and 7z only.\n- Needs a grill before it is agent-ready.\n",
+  "type": "feature",
+  "status": "pending",
+  "priority": 5,
+  "labels": [
+    "later"
+  ],
+  "order": 10000.0,
+  "parent": null,
+  "blocked_by": [
+    "HODO-003"
+  ],
+  "comments": [],
+  "template": "feature",
+  "created_at": "2026-12-24T23:07:10Z",
+  "updated_at": "2026-12-24T23:07:10Z",
+  "closed_at": null
+}

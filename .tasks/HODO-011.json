@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "HODO-011",
+  "aliases": [],
+  "title": "Faster Large Zips",
+  "description": "## Current\n\nZip entries are unpacked one at a time.\n\n## Proposed\n\nUnpack several entries at once, only when they are large files.\n\n## Notes\n\n- **Proposed by Claude, not confirmed:** all of it, from the APPS-014 benchmark: unpacking in parallel, RustyRAR took 0.53 s on a zip of large audio files against 1.18 s for Tsundoku's library, but 20.41 s against 10.34 s on 13,688 small files. That parallel work is the cause is likely, not proven.\n- Needs a grill before it is agent-ready.\n",
+  "type": "improvement",
+  "status": "pending",
+  "priority": 5,
+  "labels": [],
+  "order": 11000.0,
+  "parent": null,
+  "blocked_by": [
+    "HODO-002"
+  ],
+  "comments": [],
+  "template": "improvement",
+  "created_at": "2026-12-24T23:07:10Z",
+  "updated_at": "2026-12-24T23:07:10Z",
+  "closed_at": null
+}

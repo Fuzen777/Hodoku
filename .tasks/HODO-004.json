@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "HODO-004",
+  "aliases": [],
+  "title": "Explorer Context Menu (v1)",
+  "description": "## Goal\n\nExtract archives from the right-click menu.\n\n## Behavior\n\n- Entries are built from a list in the settings. Each is a place (Smart, Folder or Here) plus what happens to the archive (keep or delete).\n- Smart makes a folder only when the archive holds several things, as in Tsundoku.\n- v1 ships a fixed list.\n\n## Out of Scope\n\nThe settings page to customize it, and Windows 11's short menu.\n\n## Notes\n\n- **Asked by Fuzen:** a context menu with Smart, Folder and Here, designed to become customizable.\n- **Proposed by Claude, not confirmed:** a simple registry menu, which Windows 11's Explorer shows under Show More Options (the short menu needs a signed package). Test it in Directory Opus, which Fuzen uses.\n- Needs a grill before it is agent-ready.\n",
+  "type": "feature",
+  "status": "pending",
+  "priority": 5,
+  "labels": [],
+  "order": 4000.0,
+  "parent": null,
+  "blocked_by": [
+    "HODO-003"
+  ],
+  "comments": [],
+  "template": "feature",
+  "created_at": "2026-12-24T23:07:09Z",
+  "updated_at": "2026-12-24T23:07:09Z",
+  "closed_at": null
+}

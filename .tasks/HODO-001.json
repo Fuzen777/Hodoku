@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "HODO-001",
+  "aliases": [],
+  "title": "Shared Passwords List",
+  "description": "## Goal\n\nHodoku, Tsundoku and Kotodama use one list of archive passwords, so a password saved in one is tried in all three.\n\n## Behavior\n\n- One file in the Windows user folder, read and written by the three apps.\n- Each app adds its existing list once, without duplicates.\n- Two apps writing at the same time never lose an entry.\n\n## Out of Scope\n\nPasswords for links and accounts, such as Tsundoku's video passwords.\n\n## Notes\n\n- **Asked by Fuzen:** a passwords list shared by the apps.\n- **Proposed by Claude, not confirmed:** plain text (easy to back up and move to another PC) rather than locked to the Windows account; merging the existing lists; leaving link passwords out.\n- Needs a grill before it is agent-ready.\n",
+  "type": "feature",
+  "status": "pending",
+  "priority": 5,
+  "labels": [],
+  "order": 1000.0,
+  "parent": null,
+  "blocked_by": [],
+  "comments": [
+    {
+      "id": "2b550629-9e2c-474d-80bf-047d7f193c76",
+      "author": "Claude",
+      "author_type": "agent",
+      "body": "Scope change, after Fuzen chose \"Standalone app only for now\": in v1 only Hodoku uses the list. It stays a file in the user folder, designed so Tsundoku and Kotodama can join later, and neither app is changed for now. This replaces the parts of the description where all three apps use it.\n\nOpen for the grill: whether Hodoku imports the two apps' existing lists once.",
+      "created_at": "2026-12-24T23:16:55Z",
+      "updated_at": "2026-12-24T23:16:55Z"
+    }
+  ],
+  "template": "feature",
+  "created_at": "2026-12-24T23:07:09Z",
+  "updated_at": "2026-12-24T23:16:55Z",
+  "closed_at": null
+}

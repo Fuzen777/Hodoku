@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "HODO-006",
+  "aliases": [],
+  "title": "App Icon and Signature Color",
+  "description": "## Goal\n\nGive Hodoku its icon and signature color.\n\n## Behavior\n\n- Icon: a furoshiki bundle with its knot loosening, following the shared tile rules in Coding's `DESIGN.md`.\n- Signature: Murasaki purple, `#7e4a9e` fill and `#c9a0e0` text, added to the signature table there.\n\n## Out of Scope\n\nThe app's other visuals.\n\n## Notes\n\n- **Asked by Fuzen:** the name, Hodoku.\n- **Proposed by Claude, not confirmed:** the icon and the color.\n- A free Sudoku program is also called HoDoKu, which matters if Hodoku is ever published.\n- Needs a grill before it is agent-ready.\n",
+  "type": "feature",
+  "status": "pending",
+  "priority": 5,
+  "labels": [
+    "design"
+  ],
+  "order": 6000.0,
+  "parent": null,
+  "blocked_by": [],
+  "comments": [],
+  "template": "feature",
+  "created_at": "2026-12-24T23:07:09Z",
+  "updated_at": "2026-12-24T23:07:09Z",
+  "closed_at": null
+}

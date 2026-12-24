@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "id": "HODO-002",
+  "aliases": [],
+  "title": "Shared Unpacking Engine and Command Line",
+  "description": "## Goal\n\nOne unpacking engine for Hodoku, Tsundoku and Kotodama, usable from Rust and from the command line.\n\n## Behavior\n\n- A Rust library taken from Tsundoku's `core/src/unpack`, plus a command-line program that opens no window.\n- Zip and rar go through Tsundoku's libraries; 7z, iso, cab and the rest go through 7-Zip.\n- Opens archives split into parts, and tries the shared passwords.\n- Reports progress, and gives callers a distinct cause for each failure (password needed, wrong password, missing part, damaged, no room, unsupported).\n\n## Out of Scope\n\nThe window, creating archives, and switching the other apps over.\n\n## Notes\n\n- **Asked by Fuzen:** a small wrapper app that can be bundled with Tsundoku and Kotodama.\n- **Proposed by Claude, not confirmed:** the engine split and the choice of library per format, from the APPS-014 benchmark.\n- Needs a grill before it is agent-ready.\n",
+  "type": "feature",
+  "status": "pending",
+  "priority": 5,
+  "labels": [],
+  "order": 2000.0,
+  "parent": null,
+  "blocked_by": [
+    "HODO-001"
+  ],
+  "comments": [
+    {
+      "id": "05cfc221-76b5-481b-9225-6e051b4f5cd2",
+      "author": "Claude",
+      "author_type": "agent",
+      "body": "Scope change, after Fuzen chose \"Standalone app only for now\": the engine is built for Hodoku first. It starts from a copy of Tsundoku's `core/src/unpack`, and Tsundoku's own code stays as it is. The command line stays useful for integrating the other apps later.\n\nOpen for the grill: whether the command line is part of v1.",
+      "created_at": "2026-12-24T23:16:55Z",
+      "updated_at": "2026-12-24T23:16:55Z"
+    }
+  ],
+  "template": "feature",
+  "created_at": "2026-12-24T23:07:09Z",
+  "updated_at": "2026-12-24T23:16:55Z",
+  "closed_at": null
+}

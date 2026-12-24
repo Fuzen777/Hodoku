@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "id": "HODO-005",
+  "aliases": [],
+  "title": "Customizable Context Menu",
+  "description": "## Goal\n\nChoose what the right-click menu shows.\n\n## Behavior\n\n- A settings page picks which entries show, for instance only the Delete variants: `Hodoku > Smart / Folder / Here`.\n- Entries sit directly in the menu or under a submenu.\n\n## Out of Scope\n\nWindows 11's short menu.\n\n## Notes\n\n- **Asked by Fuzen:** a customizable menu, eventually, such as only the Delete variants.\n- **Proposed by Claude, not confirmed:** the choice between direct entries and a submenu.\n- Needs a grill before it is agent-ready.\n",
+  "type": "feature",
+  "status": "pending",
+  "priority": 5,
+  "labels": [
+    "later"
+  ],
+  "order": 5000.0,
+  "parent": null,
+  "blocked_by": [
+    "HODO-004"
+  ],
+  "comments": [],
+  "template": "feature",
+  "created_at": "2026-12-24T23:07:09Z",
+  "updated_at": "2026-12-24T23:07:09Z",
+  "closed_at": null
+}

@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "id": "HODO-007",
+  "aliases": [],
+  "title": "Switch Tsundoku to the Shared Engine",
+  "description": "## Current\n\nTsundoku unpacks through its own copy of the code, in `core/src/unpack`.\n\n## Proposed\n\nTsundoku uses the shared engine directly, with the same results as today: Smart, In Place and Folder, split sets, safe names, progress, cancelling and failure messages.\n\n## Notes\n\n- **Asked by Fuzen:** bundling the shared engine with Tsundoku.\n- **Assumed, not confirmed by Fuzen:** each app ships only the engine, and the Hodoku app is installed separately.\n- Benchmark: 7-Zip took 2.49 s on a large-file 7z where Tsundoku's library took 3.85 s.\n- Needs a grill before it is agent-ready.\n",
+  "type": "improvement",
+  "status": "parked",
+  "priority": 5,
+  "labels": [
+    "later"
+  ],
+  "order": 7000.0,
+  "parent": null,
+  "blocked_by": [
+    "HODO-002"
+  ],
+  "comments": [
+    {
+      "id": "7cd13bac-da48-4e1d-ae50-23336da6d87b",
+      "author": "agent",
+      "author_type": "agent",
+      "body": "**Deferred**\n\n- **Why Deferred:** Fuzen chose standalone app only for now, 2026-12-25.\n- **Trigger:** Hodoku v1 has proven itself in daily use.",
+      "created_at": "2026-12-24T23:16:54Z",
+      "updated_at": "2026-12-24T23:16:54Z"
+    },
+    {
+      "id": "ea9e40c3-a0f7-4ab3-b172-521d4e93ba26",
+      "author": "Claude",
+      "author_type": "agent",
+      "body": "Fuzen chose \"Standalone app only for now\": Tsundoku keeps its own unpacking code until Hodoku has proven itself. The bundling assumption in the description is on hold too.",
+      "created_at": "2026-12-24T23:16:54Z",
+      "updated_at": "2026-12-24T23:16:54Z"
+    }
+  ],
+  "template": "improvement",
+  "created_at": "2026-12-24T23:07:09Z",
+  "updated_at": "2026-12-24T23:16:54Z",
+  "closed_at": null
+}
