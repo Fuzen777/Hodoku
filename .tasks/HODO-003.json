@@ -39,11 +39,19 @@
       "body": "## When the Window Shows (2026-12-25)\n\n**Asked by Fuzen, as relayed by the project's assistant:** no extraction window at all for a job that ends in about 2 to 3 seconds, since it would only flash.\n\nThis settles the open point \"how long a job runs before the window appears\" in the stack comment above.\n\n**Proposed by Claude, being told to Fuzen now:**\n1. Extraction starts at once with no window. The Tauri window is prepared hidden in the background.\n2. After 1 s, the time left is estimated from the measured speed, using both total bytes and file count, since bytes alone mislead with many small files. The window stays hidden if the whole job should end within about 3 s.\n3. At 3 s, the window shows whatever the estimate said, unless the job is about to finish.\n4. Once shown, it stays at least 1 s, then \"closes by itself on success\" applies.\n5. It shows at once for a password, a name conflict or an error.\n6. A queue is estimated as a whole.\n7. Opening Hodoku directly, or double-clicking an archive, always shows the window.\n\nThe limits (1 s, 3 s, 1 s) are constants that are easy to adjust.\n\n**To keep in mind**: the test window took about 1 s to be ready, and sometimes about 3 s. When the window has to show before it is ready, it shows as soon as it is painted.",
       "created_at": "2026-12-25T02:28:10Z",
       "updated_at": "2026-12-25T02:28:10Z"
+    },
+    {
+      "id": "33a17a90-0f8a-4ea5-8c95-05345a5885d7",
+      "author": "Claude",
+      "author_type": "agent",
+      "body": "## Window Delay Setting (2026-12-25)\n\n**Asked by Fuzen:** the 3 s limit can be changed in the app, once Settings exists. This replaces \"constants\" for that limit in the comment above. The two 1 s limits stay constants.\n\n**Proposed by Claude, being told to Fuzen now:**\n- It is a number field in Settings, \"Show Window After\", in seconds, 3 by default.\n- 0 shows the window for every job, as soon as it is ready.\n- The same value is used for the estimate and for the moment the window shows anyway. Below 1 s there is no estimate: the window shows once that time has passed.\n- Passwords, name conflicts and errors still show the window at once.",
+      "created_at": "2026-12-25T02:29:16Z",
+      "updated_at": "2026-12-25T02:29:16Z"
     }
   ],
   "effort": "l",
   "template": "feature",
   "created_at": "2026-12-24T23:07:09Z",
-  "updated_at": "2026-12-25T02:28:10Z",
+  "updated_at": "2026-12-25T02:29:16Z",
   "closed_at": null
 }
