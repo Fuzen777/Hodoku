@@ -1,0 +1,17 @@
+[package]
+name = "hodoku-core"
+description = "Hodoku's UI-free archive engine and shared archive passwords list."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+dirs = "7"
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
