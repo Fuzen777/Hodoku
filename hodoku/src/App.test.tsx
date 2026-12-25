@@ -137,6 +137,7 @@ describe("Backdrop options", () => {
           defaultPlace: "smart",
           defaultDelete: false,
           showWindowAfterSecs: 3,
+          passwordPromptTimeoutSecs: 15,
           contextMenu: { enabled: null, useSubmenu: true, entries: [] },
           notifications: { attentionMode: "bringToFront", errorNotifications: true },
           appearance: { theme: "light", backdrop: "solid" },

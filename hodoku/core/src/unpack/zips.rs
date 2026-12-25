@@ -159,6 +159,28 @@ pub(super) fn list_entries(
     Ok((entries, has_encrypted))
 }
 
+/// Verifies `password` against one encrypted ZIP entry without extracting it to disk.
+pub(super) fn verify_password(
+    parts: &[&Path],
+    entry_index: u32,
+    password: Option<&str>,
+) -> Result<(), Failure> {
+    let mut archive = open(parts)?;
+    let mut file = match password {
+        Some(pw) => archive.by_index_decrypt(entry_index as usize, pw.as_bytes()),
+        None => archive.by_index(entry_index as usize),
+    }
+    .map_err(failure)?;
+    let mut probe = [0_u8; 1];
+    if let Err(error) = file.read(&mut probe) {
+        if password.is_some() {
+            return Err(Failure::WrongPassword);
+        }
+        return Err(Failure::read(&error));
+    }
+    Ok(())
+}
+
 /// Reads a single ZIP/CBZ entry's decompressed bytes into memory, bounded at `max_bytes`.
 pub(super) fn read_entry(
     parts: &[&Path],

@@ -142,6 +142,26 @@ export function SettingsView({
             onChange={(showWindowAfterSecs) => update({ showWindowAfterSecs })}
           />
         </div>
+
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex flex-col max-w-md">
+            <label htmlFor="password-prompt-timeout" className="text-sm text-fg">
+              {strings.settings.passwordPromptTimeout}
+            </label>
+            <span className="text-xs text-fg-muted">
+              {strings.settings.passwordPromptTimeoutHint}
+            </span>
+          </div>
+          <NumberStepper
+            id="password-prompt-timeout"
+            value={settings.passwordPromptTimeoutSecs}
+            min={0}
+            max={300}
+            step={5}
+            unit={strings.settings.secondsUnit}
+            onChange={(passwordPromptTimeoutSecs) => update({ passwordPromptTimeoutSecs })}
+          />
+        </div>
       </section>
 
       <section className="rounded-[12px] border border-line bg-surface p-4 flex flex-col gap-3">

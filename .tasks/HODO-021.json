@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "id": "HODO-021",
+  "aliases": [],
+  "title": "Ask Passwords Upfront Before Extracting",
+  "description": "## Goal\n\nRead all queued archives to see if they need a password, test what the user inputs then actually start.\n\n## Behavior\n\nMake sure the user doesn’t get prompted for passwords mid-run. Skip option in case the user can’t provide a password + a timeout (if user doesn’t provide a password after X seconds i.e. no activity on the window, activity refreshes the timer), extraction starts for archives that don’t need a password and those that do are pushed to the back of the queue\n\n## Out of Scope\n",
+  "type": "feature",
+  "status": "review",
+  "priority": 5,
+  "labels": [
+    "agent-ready"
+  ],
+  "order": 15000.0,
+  "parent": null,
+  "blocked_by": [],
+  "comments": [
+    {
+      "id": "af22c247-55da-473f-993e-eef45c24745c",
+      "author": "Antigravity",
+      "author_type": "agent",
+      "body": "## Design Decisions (2026-12-25)\n\n1. **Scope**: Run upfront password preflight for **all queued batches** (both right-click auto-extract and manual **Extract** from staging). Only pause before starting extraction if at least one archive in the batch requires a password not already satisfied by saved or session passwords; unlocked / auto-unlocked batches start immediately with zero extra delay (keeping quick right-click jobs hidden).\n2. **Inactivity timeout**: Default **15 seconds**, configurable in **Settings** (`0` = wait indefinitely). Any keyboard, mouse, or focus activity on the Hodoku window resets the countdown; display a subtle countdown on the upfront prompt.\n3. **Shared batch prompt**: Show **one shared upfront password prompt** at the top of the queue listing the locked archives; each entered password is tested immediately against **all** still-locked archives in the batch at once so shared passwords unlock multiple archives in one submit, leaving any still-locked items listed for another password or Skip.\n4. **Skip vs Timeout**: Both **Skip** and inactivity **Timeout** push remaining locked archives to the back of the queue (parked as `NeedsPassword`) and immediately begin extracting all unlocked archives.\n5. **RAM-only session passwords**: Even when `Save for Future` is unchecked, keep entered passwords transiently **in RAM only** (never written to disk, zeroized on exit) and automatically try them against every archive in the current queue and any future archive opened/extracted during the same running Hodoku session (including single-instance handoffs). When `Save for Future` is checked (default), persist working passwords to `archive-passwords.txt` as today.\n\n**Current state**: `hodoku/core/src/queue.rs` starts extracting immediately per drive in FIFO order and parks locked archives only when their turn arrives. `hodoku-core::unpack` can detect encryption across ZIP, RAR, and 7z (and verify passwords upfront without full extraction).\n\n**Assumed, not discussed**: Right-click multi-select bursts wait out the existing cold-burst window (~0.6 s) before presenting the upfront password gate so sibling files join the same batch; when the upfront prompt needs user input, reveal/notify according to the user's configured Attention Mode.\n\n**Effort (`m`)**: Preflight password-check phase in `hodoku-core`, RAM-only session password store with zeroization, configurable timeout setting, shared upfront batch prompt UI with inactivity timer, and tests.",
+      "created_at": "2026-12-25T20:58:25Z",
+      "updated_at": "2026-12-25T20:58:25Z"
+    },
+    {
+      "id": "c2b86333-88a4-42f2-9f33-f19f322b5959",
+      "author": "Gemini",
+      "author_type": "agent",
+      "body": "## Implementation Summary (2026-12-25)\n\n- **Changes**: Added RAM-only SessionPasswords (hodoku-core::session_passwords, volatile-zeroized on clear/exit, never written to disk), password_prompt_timeout_secs setting (default 15s, 0=infinite), unpack::preflight_password (ZIP 1-byte probe, RAR RAR_TEST, 7z t), ExtractionQueue UpfrontGate with shared batch testing + Skip/Timeout pushing locked items to the back, BatchPasswordRequired notification event, and UpfrontPasswordCard UI with throttled window activity reset. Also fixed run_job/browse so RAM-only session passwords are never persisted to archive-passwords.txt. Updated FEATURES.md and bumped v0.1.19.\n- **Verification**: cargo fmt --all --check, cargo clippy --workspace --all-targets -- -D warnings, cargo test --workspace (74 core + 1 CLI + 2 desktop), npm run check (28/28 Vitest incl. UpfrontPasswordCard.test.tsx), and npm run build all passed with zero warnings. Created manual check upfront-batch-passwords-and-timeout and moved to Review.",
+      "created_at": "2026-12-25T23:38:10Z",
+      "updated_at": "2026-12-25T23:38:10Z"
+    }
+  ],
+  "effort": "m",
+  "template": "feature",
+  "review_since": "2026-12-25T23:38:10Z",
+  "changelog_entry": "**Upfront Password Check** - Checks queued archives for passwords before extracting, tests entered passwords across the whole batch (keeping unsaved passwords in RAM for the session), and starts unlocked archives after a configurable timeout.",
+  "created_at": "2026-12-25T20:35:48Z",
+  "updated_at": "2026-12-25T23:38:10Z",
+  "closed_at": null
+}

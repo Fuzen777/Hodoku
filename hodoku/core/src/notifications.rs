@@ -8,6 +8,10 @@ use crate::queue::{JobId, JobStatus, QueueSnapshot};
 /// One-shot job event surfaced to the desktop shell for foregrounding, taskbar flashing, or toasts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JobEvent {
+    BatchPasswordRequired {
+        locked_count: usize,
+        wrong_attempts: u32,
+    },
     PasswordRequired {
         job_id: JobId,
         archive_name: String,
@@ -37,11 +41,25 @@ enum SeenState {
 #[derive(Debug, Default)]
 pub struct NotificationTracker {
     seen: HashMap<JobId, SeenState>,
+    seen_upfront: Option<(usize, u32)>,
 }
 
 impl NotificationTracker {
     pub fn observe(&mut self, snapshot: &QueueSnapshot) -> Vec<JobEvent> {
         let mut events = Vec::new();
+        let next_upfront = snapshot
+            .upfront_prompt
+            .as_ref()
+            .map(|prompt| (prompt.locked_job_ids.len(), prompt.wrong_attempts));
+        if next_upfront != self.seen_upfront {
+            self.seen_upfront = next_upfront;
+            if let Some((locked_count, wrong_attempts)) = next_upfront {
+                events.push(JobEvent::BatchPasswordRequired {
+                    locked_count,
+                    wrong_attempts,
+                });
+            }
+        }
         let mut live_ids = HashSet::with_capacity(snapshot.jobs.len());
 
         for job in &snapshot.jobs {
@@ -127,6 +145,7 @@ mod tests {
         QueueSnapshot {
             staged: Vec::new(),
             jobs,
+            upfront_prompt: None,
         }
     }
 

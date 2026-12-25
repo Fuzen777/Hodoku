@@ -22,6 +22,7 @@ use hodoku_core::queue::{
     EnqueueResult, ExtractionQueue, JobId, QueueEvent, QueueSnapshot, SelectionSpec, StageResult,
 };
 use hodoku_core::room::SystemDisks;
+use hodoku_core::session_passwords::SessionPasswords;
 use hodoku_core::settings::{AttentionMode, Settings, SettingsStore};
 use hodoku_core::taskbar::{self, TaskbarProgress};
 use hodoku_core::unpack::{
@@ -222,6 +223,7 @@ struct AppState {
     data_folder: PathBuf,
     settings: Arc<SettingsStore>,
     passwords: PasswordStore,
+    session_passwords: Arc<SessionPasswords>,
     queue: Arc<ExtractionQueue>,
     visibility: Mutex<VisibilityController>,
     browse_temp: ViewTempSession,
@@ -319,6 +321,51 @@ fn dispatch_job_events(app: &AppHandle, events: Vec<JobEvent>) {
 
         for event in events {
             match event {
+                JobEvent::BatchPasswordRequired {
+                    locked_count,
+                    wrong_attempts,
+                } => {
+                    let message = if wrong_attempts == 0 {
+                        if locked_count == 1 {
+                            "1 queued archive needs a password before starting.".to_owned()
+                        } else {
+                            format!(
+                                "{locked_count} queued archives need a password before starting."
+                            )
+                        }
+                    } else {
+                        format!(
+                            "Password didn't unlock remaining archives ({wrong_attempts}). Try another."
+                        )
+                    };
+                    match prefs.attention_mode {
+                        AttentionMode::NotifyOnly => {
+                            if let Some(win) = &window
+                                && is_visible
+                            {
+                                flash_window(win, false);
+                            }
+                            if !is_focused || !is_visible {
+                                handle.fuzen_notify(
+                                    NotificationInput::info("Password Required", message)
+                                        .with_tone(NotificationTone::Warning)
+                                        .with_coalesce_key("password-required")
+                                        .with_target("extract", "Extract"),
+                                );
+                            }
+                        }
+                        AttentionMode::ShowAndFlash => {
+                            if let Some(win) = &window {
+                                show_without_focus(win);
+                            }
+                        }
+                        AttentionMode::BringToFront => {
+                            if let Some(win) = &window {
+                                bring_to_front_reliably(&handle, win);
+                            }
+                        }
+                    }
+                }
                 JobEvent::PasswordRequired {
                     archive_name,
                     wrong_attempts,
@@ -729,6 +776,30 @@ fn submit_password(
 }
 
 #[tauri::command]
+async fn submit_batch_password(
+    state: State<'_, Arc<AppState>>,
+    password: String,
+    save_for_future: bool,
+) -> Result<(), String> {
+    let queue = Arc::clone(&state.queue);
+    tauri::async_runtime::spawn_blocking(move || {
+        queue.submit_batch_password(password, save_for_future);
+    })
+    .await
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn skip_batch_passwords(state: State<'_, Arc<AppState>>) {
+    state.queue.skip_batch_passwords();
+}
+
+#[tauri::command]
+fn touch_password_prompt_activity(state: State<'_, Arc<AppState>>) {
+    state.queue.touch_password_prompt_activity();
+}
+
+#[tauri::command]
 fn resolve_conflict(
     state: State<'_, Arc<AppState>>,
     job_id: JobId,
@@ -775,6 +846,9 @@ fn save_settings(
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         vis.policy.set_show_after_secs(saved.show_window_after_secs);
     }
+    state
+        .queue
+        .set_password_prompt_timeout_secs(saved.password_prompt_timeout_secs);
     if saved.context_menu != previous.context_menu {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let portable = data_folder::portable_folder().is_some();
@@ -883,7 +957,13 @@ async fn browse_archive(
                 candidates.push(pw);
             }
             if let Ok(saved) = app_state.passwords.list() {
-                for pw in saved {
+                for pw in app_state.session_passwords.combined_with(saved) {
+                    if !candidates.contains(&pw) {
+                        candidates.push(pw);
+                    }
+                }
+            } else {
+                for pw in app_state.session_passwords.list() {
                     if !candidates.contains(&pw) {
                         candidates.push(pw);
                     }
@@ -917,10 +997,16 @@ async fn browse_archive(
                 cached_inner_tar,
             } => {
                 if let Some(used_pw) = &used_password {
+                    if explicit_password.is_some() {
+                        app_state.session_passwords.add(used_pw);
+                    }
                     let should_save = if explicit_password.is_some() {
                         save_for_future.unwrap_or(true)
                     } else {
-                        true
+                        app_state
+                            .passwords
+                            .list()
+                            .is_ok_and(|saved| saved.contains(used_pw))
                     };
                     if should_save {
                         let _ = app_state.passwords.record_used(used_pw);
@@ -1009,7 +1095,13 @@ async fn open_archive_entry(
                 candidates.push(pw);
             }
             if let Ok(saved) = app_state.passwords.list() {
-                for pw in saved {
+                for pw in app_state.session_passwords.combined_with(saved) {
+                    if !candidates.contains(&pw) {
+                        candidates.push(pw);
+                    }
+                }
+            } else {
+                for pw in app_state.session_passwords.list() {
                     if !candidates.contains(&pw) {
                         candidates.push(pw);
                     }
@@ -1035,10 +1127,16 @@ async fn open_archive_entry(
                 let mut unlocked = !has_encrypted;
                 if let Some(used_pw) = &opened.used_password {
                     unlocked = true;
+                    if explicit_password.is_some() {
+                        app_state.session_passwords.add(used_pw);
+                    }
                     let should_save = if explicit_password.is_some() {
                         save_for_future.unwrap_or(true)
                     } else {
-                        true
+                        app_state
+                            .passwords
+                            .list()
+                            .is_ok_and(|saved| saved.contains(used_pw))
                     };
                     if should_save {
                         let _ = app_state.passwords.record_used(used_pw);
@@ -1228,6 +1326,7 @@ pub fn run() {
 
             let settings = Arc::new(SettingsStore::open(data_dir.join("settings.json"))?);
             let passwords = PasswordStore::open_default()?;
+            let session_passwords = Arc::new(SessionPasswords::new());
             let current_settings = settings.get();
 
             let backdrop = appearance::BackdropState::detect();
@@ -1242,16 +1341,20 @@ pub fn run() {
             let emitter_handle = app.handle().clone();
             let taskbar_handle = Arc::clone(&taskbar);
             let tracker_handle = Arc::clone(&tracker);
-            let queue = ExtractionQueue::open_default(Arc::new(move |event| {
-                let QueueEvent::Snapshot(snap) = event;
-                taskbar_handle.update(&emitter_handle, &snap);
-                let job_events = tracker_handle
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .observe(&snap);
-                dispatch_job_events(&emitter_handle, job_events);
-                let _ = emitter_handle.emit(QUEUE_EVENT_NAME, snap);
-            }))?;
+            let queue = ExtractionQueue::open_default_with_session(
+                Arc::clone(&session_passwords),
+                Arc::new(move |event| {
+                    let QueueEvent::Snapshot(snap) = event;
+                    taskbar_handle.update(&emitter_handle, &snap);
+                    let job_events = tracker_handle
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .observe(&snap);
+                    dispatch_job_events(&emitter_handle, job_events);
+                    let _ = emitter_handle.emit(QUEUE_EVENT_NAME, snap);
+                }),
+            )?;
+            queue.set_password_prompt_timeout_secs(current_settings.password_prompt_timeout_secs);
 
             let launch_mode = match &initial_intent {
                 LaunchIntent::Manual | LaunchIntent::RemoveHandlers => LaunchMode::Manual,
@@ -1278,6 +1381,7 @@ pub fn run() {
                 data_folder: data_dir,
                 settings,
                 passwords,
+                session_passwords,
                 queue,
                 visibility: Mutex::new(VisibilityController::new(
                     launch_mode,
@@ -1321,6 +1425,9 @@ pub fn run() {
             remove_job,
             clear_finished,
             submit_password,
+            submit_batch_password,
+            skip_batch_passwords,
+            touch_password_prompt_activity,
             resolve_conflict,
             get_settings,
             context_menu_status,
@@ -1343,6 +1450,7 @@ pub fn run() {
                 app.fuzen_clear_notifications();
                 if let Some(state) = app.try_state::<Arc<AppState>>() {
                     state.queue.shut_down();
+                    state.session_passwords.clear_and_zeroize();
                     state.browse_temp.cleanup();
                 }
             }

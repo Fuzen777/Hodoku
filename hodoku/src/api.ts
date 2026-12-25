@@ -22,7 +22,7 @@ export function isTauri(): boolean {
 }
 
 const DEFAULT_APP_INFO: AppInfo = {
-  version: "0.1.18",
+  version: "0.1.19",
   portable: false,
   dataFolder: "C:\\Users\\Demo\\AppData\\Local\\Hodoku",
   passwordsFile: "C:\\Users\\Demo\\AppData\\Local\\Hodoku\\archive-passwords.txt",
@@ -33,6 +33,7 @@ const DEFAULT_SETTINGS: Settings = {
   defaultPlace: "smart",
   defaultDelete: false,
   showWindowAfterSecs: 3,
+  passwordPromptTimeoutSecs: 15,
   contextMenu: {
     enabled: null,
     useSubmenu: true,
@@ -148,6 +149,18 @@ export const api = {
   async submitPassword(jobId: number, password: string, saveForFuture: boolean): Promise<void> {
     if (!isTauri()) return;
     await invoke("submit_password", { jobId, password, saveForFuture });
+  },
+  async submitBatchPassword(password: string, saveForFuture: boolean): Promise<void> {
+    if (!isTauri()) return;
+    await invoke("submit_batch_password", { password, saveForFuture });
+  },
+  async skipBatchPasswords(): Promise<void> {
+    if (!isTauri()) return;
+    await invoke("skip_batch_passwords");
+  },
+  async touchPasswordPromptActivity(): Promise<void> {
+    if (!isTauri()) return;
+    await invoke("touch_password_prompt_activity");
   },
   async resolveConflict(
     jobId: number,

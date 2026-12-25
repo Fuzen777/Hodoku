@@ -53,6 +53,7 @@ export interface Settings {
   defaultPlace: UnpackPlace;
   defaultDelete: boolean;
   showWindowAfterSecs: number;
+  passwordPromptTimeoutSecs: number;
   contextMenu: ContextMenuSettings;
   notifications: NotificationSettings;
   appearance: {
@@ -147,9 +148,19 @@ export interface StagedArchive {
   folder: string;
 }
 
+export interface UpfrontPasswordPrompt {
+  lockedJobIds: number[];
+  lockedNames: string[];
+  heldUnlockedCount: number;
+  wrongAttempts: number;
+  timeoutRemainingSecs: number | null;
+  timeoutTotalSecs: number;
+}
+
 export interface QueueSnapshot {
   staged: StagedArchive[];
   jobs: JobSnapshot[];
+  upfrontPrompt?: UpfrontPasswordPrompt | null;
 }
 
 export interface StageResult {

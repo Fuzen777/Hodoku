@@ -431,6 +431,28 @@ pub(super) fn unpack_selected(
     Ok(())
 }
 
+/// Tests `password` against a single RAR entry in memory without writing to disk.
+pub(super) fn verify_password(
+    first: &Path,
+    entry_index: u32,
+    password: Option<&str>,
+) -> Result<(), Failure> {
+    let _guard = one_at_a_time()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let session = Session::new(password, None);
+    let handle = open(first, native::RAR_OM_EXTRACT, &session)?;
+    let mut index = 0_u32;
+    while let Some(_header) = next_header(&handle, &session)? {
+        if index == entry_index {
+            return process(&handle, &session, native::RAR_TEST);
+        }
+        process(&handle, &session, native::RAR_SKIP)?;
+        index = index.saturating_add(1);
+    }
+    Ok(())
+}
+
 pub(super) fn extract_entries_to(
     first: &Path,
     entry_indices: &[u32],

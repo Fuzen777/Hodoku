@@ -265,6 +265,34 @@ fn run_streaming_extract(
     Ok(())
 }
 
+/// Tests a single archive entry against `password` without writing files to disk.
+pub(super) fn test_entry(
+    archive: &Path,
+    entry_path: &str,
+    password: Option<&str>,
+    seven_zip_path: Option<&Path>,
+    cancel: &CancelToken,
+) -> Result<(), Failure> {
+    let exe = resolve_exe(seven_zip_path)?;
+    let command = ProgramCommand::new(exe)
+        .args(["t", "-sccUTF-8", &format!("-p{}", password.unwrap_or(""))])
+        .arg(archive)
+        .arg("--")
+        .arg(entry_path);
+
+    let output = process::run_collecting(&command, cancel, None).map_err(map_run_error)?;
+    let code = output.status.code().unwrap_or(-1);
+    if code != 0 {
+        return Err(classify_7z_output(
+            &output.stdout_text(),
+            &output.stderr_text(),
+            code,
+            password.is_some(),
+        ));
+    }
+    Ok(())
+}
+
 /// Extracts named archive-relative paths into `dest` (reused by archive browsing in HODO-009).
 pub(super) fn extract_entries_to(
     archive: &Path,

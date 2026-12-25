@@ -715,6 +715,244 @@ pub(crate) fn problem(failure: Failure) -> UnpackProblem {
     }
 }
 
+/// Outcome of probing an archive's encryption status before starting batch extraction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PreflightResult {
+    /// Archive can be extracted immediately (optionally with `used_password`).
+    Ready {
+        used_password: Option<String>,
+        estimated_bytes: Option<u64>,
+        estimated_files: Option<u64>,
+    },
+    /// Archive requires a password not satisfied by any candidate tested.
+    NeedsPassword { tried: u32 },
+    /// Archive is missing parts, damaged, or unsupported — let normal extraction report the error.
+    PassThrough,
+}
+
+/// Checks whether `set` can be opened with no password or one of `passwords` without extracting to disk.
+pub fn preflight_password(
+    set: &ArchiveSet,
+    passwords: &[String],
+    seven_zip_path: Option<&Path>,
+    cancel: &CancelToken,
+) -> PreflightResult {
+    if !matches!(set.completeness(), Completeness::Complete) {
+        return PreflightResult::PassThrough;
+    }
+    let Some(first) = set.first() else {
+        return PreflightResult::PassThrough;
+    };
+    let leading = set.leading_parts();
+
+    match set.format {
+        Format::Zip => {
+            let Ok((entries, has_encrypted)) = zips::list_entries_raw(&leading) else {
+                return PreflightResult::PassThrough;
+            };
+            let (mut bytes, mut files) = (0_u64, 0_u64);
+            let mut probe_idx = None;
+            for entry in &entries {
+                if clutter::is_clutter(&entry.path) || entry.is_dir || entry.is_symlink {
+                    continue;
+                }
+                bytes = bytes.saturating_add(entry.size);
+                files = files.saturating_add(1);
+                if entry.encrypted && probe_idx.is_none() {
+                    probe_idx = Some(entry.index);
+                }
+            }
+            if !has_encrypted || probe_idx.is_none() {
+                return PreflightResult::Ready {
+                    used_password: None,
+                    estimated_bytes: Some(bytes),
+                    estimated_files: Some(files),
+                };
+            }
+            let idx = probe_idx.unwrap_or(0);
+            let mut tried = 0_u32;
+            for pw in passwords {
+                match zips::verify_password(&leading, idx, Some(pw)) {
+                    Ok(()) => {
+                        return PreflightResult::Ready {
+                            used_password: Some(pw.clone()),
+                            estimated_bytes: Some(bytes),
+                            estimated_files: Some(files),
+                        };
+                    }
+                    Err(Failure::WrongPassword | Failure::NeedsPassword | Failure::Damaged(_)) => {
+                        tried += 1;
+                    }
+                    Err(_) => return PreflightResult::PassThrough,
+                }
+            }
+            PreflightResult::NeedsPassword { tried }
+        }
+        Format::Rar => {
+            let (entries, has_encrypted, header_pw) = match rar::list_entries(first, None) {
+                Ok((entries, has_enc)) => (entries, has_enc, None),
+                Err(Failure::NeedsPassword) => {
+                    let mut tried = 0_u32;
+                    let mut found = None;
+                    for pw in passwords {
+                        match rar::list_entries(first, Some(pw)) {
+                            Ok((entries, has_enc)) => {
+                                found = Some((entries, has_enc, Some(pw.clone())));
+                                break;
+                            }
+                            Err(
+                                Failure::NeedsPassword
+                                | Failure::WrongPassword
+                                | Failure::Damaged(_),
+                            ) => tried += 1,
+                            Err(_) => return PreflightResult::PassThrough,
+                        }
+                    }
+                    let Some(res) = found else {
+                        return PreflightResult::NeedsPassword { tried };
+                    };
+                    res
+                }
+                Err(_) => return PreflightResult::PassThrough,
+            };
+            let (mut bytes, mut files) = (0_u64, 0_u64);
+            let mut smallest_enc: Option<(u64, u32)> = None;
+            for entry in &entries {
+                if clutter::is_clutter(&entry.path) || entry.is_dir || entry.is_symlink {
+                    continue;
+                }
+                bytes = bytes.saturating_add(entry.size);
+                files = files.saturating_add(1);
+                if entry.encrypted
+                    && smallest_enc.is_none_or(|(best_size, _)| entry.size < best_size)
+                {
+                    smallest_enc = Some((entry.size, entry.index));
+                }
+            }
+            if !has_encrypted || smallest_enc.is_none() {
+                return PreflightResult::Ready {
+                    used_password: header_pw,
+                    estimated_bytes: Some(bytes),
+                    estimated_files: Some(files),
+                };
+            }
+            let (_, idx) = smallest_enc.unwrap_or((0, 0));
+            if let Some(ref pw) = header_pw
+                && rar::verify_password(first, idx, Some(pw)).is_ok()
+            {
+                return PreflightResult::Ready {
+                    used_password: header_pw,
+                    estimated_bytes: Some(bytes),
+                    estimated_files: Some(files),
+                };
+            }
+            let mut tried = 0_u32;
+            for pw in passwords {
+                match rar::verify_password(first, idx, Some(pw)) {
+                    Ok(()) => {
+                        return PreflightResult::Ready {
+                            used_password: Some(pw.clone()),
+                            estimated_bytes: Some(bytes),
+                            estimated_files: Some(files),
+                        };
+                    }
+                    Err(Failure::WrongPassword | Failure::NeedsPassword | Failure::Damaged(_)) => {
+                        tried += 1;
+                    }
+                    Err(_) => return PreflightResult::PassThrough,
+                }
+            }
+            PreflightResult::NeedsPassword { tried }
+        }
+        Format::SevenZip => {
+            let (entries, has_encrypted, header_pw) =
+                match sevenz_cli::list_entries(first, None, seven_zip_path, cancel) {
+                    Ok((entries, has_enc)) => (entries, has_enc, None),
+                    Err(Failure::NeedsPassword) => {
+                        let mut tried = 0_u32;
+                        let mut found = None;
+                        for pw in passwords {
+                            match sevenz_cli::list_entries(first, Some(pw), seven_zip_path, cancel)
+                            {
+                                Ok((entries, has_enc)) => {
+                                    found = Some((entries, has_enc, Some(pw.clone())));
+                                    break;
+                                }
+                                Err(
+                                    Failure::NeedsPassword
+                                    | Failure::WrongPassword
+                                    | Failure::Damaged(_),
+                                ) => tried += 1,
+                                Err(_) => return PreflightResult::PassThrough,
+                            }
+                        }
+                        let Some(res) = found else {
+                            return PreflightResult::NeedsPassword { tried };
+                        };
+                        res
+                    }
+                    Err(_) => return PreflightResult::PassThrough,
+                };
+            let (mut bytes, mut files) = (0_u64, 0_u64);
+            let mut smallest_enc: Option<(u64, String)> = None;
+            for entry in &entries {
+                if clutter::is_clutter(&entry.path) || entry.is_dir || entry.is_symlink {
+                    continue;
+                }
+                bytes = bytes.saturating_add(entry.size);
+                files = files.saturating_add(1);
+                if entry.encrypted
+                    && smallest_enc
+                        .as_ref()
+                        .is_none_or(|(best_size, _)| entry.size < *best_size)
+                {
+                    smallest_enc = Some((entry.size, entry.path.clone()));
+                }
+            }
+            if !has_encrypted || smallest_enc.is_none() {
+                return PreflightResult::Ready {
+                    used_password: header_pw,
+                    estimated_bytes: Some(bytes),
+                    estimated_files: Some(files),
+                };
+            }
+            let (_, ref probe_path) = smallest_enc.unwrap_or((0, String::new()));
+            if let Some(ref pw) = header_pw
+                && sevenz_cli::test_entry(first, probe_path, Some(pw), seven_zip_path, cancel)
+                    .is_ok()
+            {
+                return PreflightResult::Ready {
+                    used_password: header_pw,
+                    estimated_bytes: Some(bytes),
+                    estimated_files: Some(files),
+                };
+            }
+            let mut tried = 0_u32;
+            for pw in passwords {
+                match sevenz_cli::test_entry(first, probe_path, Some(pw), seven_zip_path, cancel) {
+                    Ok(()) => {
+                        return PreflightResult::Ready {
+                            used_password: Some(pw.clone()),
+                            estimated_bytes: Some(bytes),
+                            estimated_files: Some(files),
+                        };
+                    }
+                    Err(Failure::WrongPassword | Failure::NeedsPassword | Failure::Damaged(_)) => {
+                        tried += 1;
+                    }
+                    Err(_) => return PreflightResult::PassThrough,
+                }
+            }
+            PreflightResult::NeedsPassword { tried }
+        }
+        Format::TarCompressed => PreflightResult::Ready {
+            used_password: None,
+            estimated_bytes: None,
+            estimated_files: None,
+        },
+    }
+}
+
 /// Lists every entry inside `set`, trying no password first then each candidate in `passwords`.
 pub fn list_entries(
     set: &ArchiveSet,

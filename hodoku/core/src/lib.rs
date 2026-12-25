@@ -11,6 +11,7 @@ pub mod pause;
 pub mod process;
 pub mod queue;
 pub mod room;
+pub mod session_passwords;
 pub mod settings;
 pub mod sevenz_bin;
 pub mod system;

@@ -17,6 +17,7 @@ import { QueueSection } from "./components/QueueSection";
 import { SettingsView } from "./components/SettingsView";
 import { StagedPanel } from "./components/StagedPanel";
 import { ToastProvider } from "./components/ToastStack";
+import { UpfrontPasswordCard } from "./components/UpfrontPasswordCard";
 import { useToast } from "./components/toast";
 import { strings } from "./strings";
 import { applyBackdrop, applyTheme } from "./theme";
@@ -34,6 +35,7 @@ const DEFAULT_SETTINGS: Settings = {
   defaultPlace: "smart",
   defaultDelete: false,
   showWindowAfterSecs: 3,
+  passwordPromptTimeoutSecs: 15,
   contextMenu: {
     enabled: null,
     useSubmenu: true,
@@ -128,6 +130,29 @@ function HodokuApp() {
       document.removeEventListener("keydown", onKeyDown);
     };
   }, []);
+
+  const hasUpfrontPrompt = queue.upfrontPrompt != null;
+  const lastActivityPingRef = useRef(0);
+
+  useEffect(() => {
+    if (!hasUpfrontPrompt) return;
+    const ping = () => {
+      const now = Date.now();
+      if (now - lastActivityPingRef.current < 1_000) return;
+      lastActivityPingRef.current = now;
+      void api.touchPasswordPromptActivity();
+    };
+    window.addEventListener("keydown", ping);
+    window.addEventListener("mousemove", ping);
+    window.addEventListener("mousedown", ping);
+    window.addEventListener("focus", ping);
+    return () => {
+      window.removeEventListener("keydown", ping);
+      window.removeEventListener("mousemove", ping);
+      window.removeEventListener("mousedown", ping);
+      window.removeEventListener("focus", ping);
+    };
+  }, [hasUpfrontPrompt]);
 
   useEffect(() => {
     let mounted = true;
@@ -497,6 +522,14 @@ function HodokuApp() {
                 />
               )}
 
+              {queue.upfrontPrompt && (
+                <UpfrontPasswordCard
+                  prompt={queue.upfrontPrompt}
+                  onSubmit={(pw, save) => api.submitBatchPassword(pw, save)}
+                  onSkip={() => void api.skipBatchPasswords()}
+                />
+              )}
+
               {queue.jobs.length > 0 && (
                 <QueueSection
                   jobs={queue.jobs}
@@ -541,7 +574,7 @@ function HodokuApp() {
         mode="history"
         appName={strings.appName}
         appIcon={<img src="/favicon.svg" alt="" className="size-10 rounded-[8px]" />}
-        currentVersion={appInfo?.version ?? "0.1.18"}
+        currentVersion={appInfo?.version ?? "0.1.19"}
         releases={[]}
         onClose={() => setWhatsNewOpen(false)}
       />

@@ -81,6 +81,9 @@ pub fn compute(snapshot: &QueueSnapshot) -> TaskbarProgress {
     if has_failed {
         return TaskbarProgress::Error(pct.unwrap_or(100));
     }
+    if snapshot.upfront_prompt.is_some() {
+        return TaskbarProgress::Paused(pct.unwrap_or(0));
+    }
     if has_running {
         return pct.map_or(TaskbarProgress::Indeterminate, TaskbarProgress::Normal);
     }
@@ -133,6 +136,7 @@ mod tests {
         QueueSnapshot {
             staged: Vec::new(),
             jobs,
+            upfront_prompt: None,
         }
     }
 

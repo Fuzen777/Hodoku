@@ -130,6 +130,21 @@ export const strings = {
     unlock: "Unlock",
     cancel: "Cancel",
   },
+  upfrontPassword: {
+    titleOne: "1 Archive Needs a Password",
+    titleMany: (n: number) => `${n} Archives Need a Password`,
+    heldUnlocked: (n: number) =>
+      n === 1
+        ? "1 unlocked archive is waiting to start with this batch."
+        : `${n} unlocked archives are waiting to start with this batch.`,
+    wrongPrompt: (attempts: number) =>
+      attempts === 1
+        ? "That password didn't unlock any remaining archive. Try another."
+        : `That password didn't unlock any remaining archive (${attempts} attempts).`,
+    countdown: (secs: number) => `Starts unlocked in ${secs}s`,
+    sessionHint: "Unsaved passwords are kept in memory for this session only.",
+    skip: "Skip & Start Unlocked",
+  },
   conflict: {
     promptFolder: "Folder Already Exists",
     promptFile: "File Already Exists",
@@ -149,6 +164,9 @@ export const strings = {
     defaultDeleteHint: "Moves extracted archives to the Recycle Bin when no items are skipped.",
     showWindowAfter: "Show Window After",
     showWindowAfterHint: "Seconds to wait before showing the window for right-click extractions. Set to 0 to always show.",
+    passwordPromptTimeout: "Upfront Password Timeout",
+    passwordPromptTimeoutHint:
+      "Seconds of inactivity before starting unlocked archives and moving locked ones to the back of the queue. Set to 0 to wait indefinitely.",
     secondsUnit: "s",
     decrease: "Decrease",
     increase: "Increase",

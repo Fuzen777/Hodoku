@@ -16,6 +16,9 @@ use crate::unpack::UnpackPlace;
 /// Default delay (seconds) before showing the extraction window on silent right-click jobs.
 pub const DEFAULT_SHOW_WINDOW_AFTER_SECS: f64 = 3.0;
 pub const MAX_SHOW_WINDOW_AFTER_SECS: f64 = 30.0;
+/// Default inactivity timeout (seconds) for the upfront batch password prompt (`0` = wait indefinitely).
+pub const DEFAULT_PASSWORD_PROMPT_TIMEOUT_SECS: u32 = 15;
+pub const MAX_PASSWORD_PROMPT_TIMEOUT_SECS: u32 = 300;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -218,6 +221,7 @@ pub struct Settings {
     pub default_place: UnpackPlace,
     pub default_delete: bool,
     pub show_window_after_secs: f64,
+    pub password_prompt_timeout_secs: u32,
     pub context_menu: ContextMenuSettings,
     pub notifications: NotificationSettings,
     pub appearance: AppearanceSettings,
@@ -231,6 +235,7 @@ impl Default for Settings {
             default_place: UnpackPlace::Smart,
             default_delete: false,
             show_window_after_secs: DEFAULT_SHOW_WINDOW_AFTER_SECS,
+            password_prompt_timeout_secs: DEFAULT_PASSWORD_PROMPT_TIMEOUT_SECS,
             context_menu: ContextMenuSettings::default(),
             notifications: NotificationSettings::default(),
             appearance: AppearanceSettings::default(),
@@ -250,6 +255,9 @@ impl Settings {
                 .show_window_after_secs
                 .clamp(0.0, MAX_SHOW_WINDOW_AFTER_SECS);
         }
+        self.password_prompt_timeout_secs = self
+            .password_prompt_timeout_secs
+            .min(MAX_PASSWORD_PROMPT_TIMEOUT_SECS);
         self.context_menu = self.context_menu.normalized();
         self
     }
