@@ -5,7 +5,7 @@
   "title": "Shared Unpacking Engine and Command Line",
   "description": "## Goal\n\nOne unpacking engine for Hodoku, Tsundoku and Kotodama, usable from Rust and from the command line.\n\n## Behavior\n\n- A Rust library taken from Tsundoku's `core/src/unpack`, plus a command-line program that opens no window.\n- Zip and rar go through Tsundoku's libraries; 7z, iso, cab and the rest go through 7-Zip.\n- Opens archives split into parts, and tries the shared passwords.\n- Reports progress, and gives callers a distinct cause for each failure (password needed, wrong password, missing part, damaged, no room, unsupported).\n\n## Out of Scope\n\nThe window, creating archives, and switching the other apps over.\n\n## Notes\n\n- **Asked by Fuzen:** a small wrapper app that can be bundled with Tsundoku and Kotodama.\n- **Proposed by Claude, not confirmed:** the engine split and the choice of library per format, from the APPS-014 benchmark.\n- Needs a grill before it is agent-ready.\n",
   "type": "feature",
-  "status": "pending",
+  "status": "done",
   "priority": 5,
   "labels": [
     "agent-ready"
@@ -47,11 +47,20 @@
       "body": "## Progress Needed by the Window (2026-12-25)\n\nThe engine's progress must report bytes and files, both done and in total. @HODO-003 uses them to estimate the time left, and to skip the window for jobs of about 2 to 3 seconds. This includes archives that go through 7-Zip, whose own progress may only be a percentage: the totals can come from listing the archive first.",
       "created_at": "2026-12-25T02:28:11Z",
       "updated_at": "2026-12-25T02:28:11Z"
+    },
+    {
+      "id": "627eba7c-e136-4482-ae9e-3e8b2a3cfc2d",
+      "author": "Antigravity",
+      "author_type": "agent",
+      "body": "## Implementation Summary (2026-12-25)\n\n- **Changes**: Added `hodoku-core` unpacking engine (`unpack/` plus `cancel`, `pause`, `room`, `process`, and `sevenz_bin`) and the windowless `hodoku` CLI (`hodoku/cli`). Bundled 7-Zip 26.04 x64 (`hodoku/resources/7z`), copied RAR test fixtures (`hodoku/core/tests/fixtures/archives`), and added `THIRD-PARTY-NOTICES.md`. Routes ZIP/CBZ through `zip`, RAR/CBR through `unrar_sys` (linking `advapi32` on Windows via `core/build.rs`), and 7z/compressed tarballs/ISO/CAB/WIM/spanned ZIPs through `7z.exe`. Includes Shift-JIS ZIP filename decoding (including `0x5C` trail bytes), clutter filtering (`Thumbs.db`, `.DS_Store`, `__MACOSX`; keeps `desktop.ini`), safe Windows path sanitization, Recycle Bin `Replace` without folder merging, `Skip` preserving archives, `Keep Both`, `Apply to All`, disk space checks, pause/resume (including 7-Zip thread suspend/resume), byte + file progress reporting, and `hodoku` subcommands (`extract`, `list`, `passwords`) with distinct exit codes (`0`, `1`, `3`–`8`, `130`). Bumped workspace version to `0.1.1`.\n- **Verification**: `cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` passed (38/38 `hodoku-core` tests + 1/1 `hodoku-cli` integration test).\n- **Decided autonomously**: Added `hodoku/core/build.rs` to emit `cargo:rustc-link-lib=advapi32` on Windows for `unrar_sys` instead of pulling in unused `windows-sys` features; routed `.z01` + `.zip` spanned ZIPs through 7-Zip with `.zip` as primary file while recycling all sibling parts; exposed `extract_7z_entries_to` for reuse by `HODO-009`.",
+      "created_at": "2026-12-25T03:28:50Z",
+      "updated_at": "2026-12-25T03:28:50Z"
     }
   ],
   "effort": "l",
   "template": "feature",
+  "changelog_entry": "**Unpacking Engine & CLI** - Extracts zip, rar, 7z, tar, iso, cab, and split archives from Rust or the windowless hodoku command line, with password lists, conflict prompts, and progress.",
   "created_at": "2026-12-24T23:07:09Z",
-  "updated_at": "2026-12-25T02:28:11Z",
-  "closed_at": null
+  "updated_at": "2026-12-25T03:28:50Z",
+  "closed_at": "2026-12-25T03:28:50Z"
 }

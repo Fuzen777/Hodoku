@@ -14,7 +14,9 @@ title: AGENTS
 | Path | Contents |
 | --- | --- |
 | `hodoku/Cargo.toml` | Rust workspace root (edition 2024, resolver 3). |
-| `hodoku/core` | `hodoku-core`: UI-free library (atomic writes and shared archive passwords list). |
+| `hodoku/core` | `hodoku-core`: UI-free library (atomic writes, shared archive passwords list, cancel/pause tokens, disk space checks, 7-Zip process runner, and unpacking engine). |
+| `hodoku/cli` | `hodoku-cli`: windowless `hodoku` command-line program over `hodoku-core`. |
+| `hodoku/resources/7z` | Bundled `7z.exe` and `7z.dll` (26.04 x64). |
 
 ## Building and Testing
 
@@ -28,7 +30,7 @@ title: AGENTS
 ## Data Storage
 
 - The shared archive passwords list sits at `%LocalAppData%\Hodoku\archive-passwords.txt` (even for portable copies), plain text, one password per line, most recently used first.
-- Override for tests or scripts with `HODOKU_PASSWORDS_FILE`.
+- Override for tests or scripts with `HODOKU_PASSWORDS_FILE` and `7z.exe` with `HODOKU_7Z_PATH`.
 
 ## Versioning and Issue Tracking
 
