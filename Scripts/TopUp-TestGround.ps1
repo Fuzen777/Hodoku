@@ -1,9 +1,29 @@
 ﻿param(
-    [string]$Root = 'D:\Dev\hodoku\test-ground',
+    [ValidateSet('D', 'F')]
+    [string]$Drive,
+    [string]$Root,
     [switch]$Reset
 )
 
 $ErrorActionPreference = 'Stop'
+
+if (-not $Root) {
+    if (-not $Drive) {
+        while ($true) {
+            $choice = Read-Host 'Pick test-ground drive: [D] SSD (D:\Dev\hodoku\test-ground) or [F] HDD (F:\Dev\hodoku\test-ground) [D]'
+            if ([string]::IsNullOrWhiteSpace($choice) -or $choice.Trim() -match '^[Dd]$') {
+                $Drive = 'D'
+                break
+            }
+            if ($choice.Trim() -match '^[Ff]$') {
+                $Drive = 'F'
+                break
+            }
+            Write-Host 'Please enter D or F.' -ForegroundColor Yellow
+        }
+    }
+    $Root = "$Drive`:\Dev\hodoku\test-ground"
+}
 
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot '..')
 $SevenZip = Join-Path $RepoRoot 'hodoku\resources\7z\7z.exe'
@@ -376,7 +396,8 @@ $readme = @'
 Hodoku Test Ground
 ==================
 Re-run `Scripts\Hodoku - TopUp-TestGround.cmd` to replace deleted archives without
-touching extracted outputs. Pass `-Reset` to wipe this folder and rebuild clean.
+touching extracted outputs. Pass `-Drive D` (SSD) or `-Drive F` (HDD) to skip the
+prompt, `-Root <path>` for a custom folder, or `-Reset` to wipe and rebuild clean.
 
 This script never touches `%LocalAppData%\Hodoku\archive-passwords.txt` or settings.
 
