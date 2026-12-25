@@ -7,15 +7,27 @@
   "type": "improvement",
   "status": "pending",
   "priority": 5,
-  "labels": [],
+  "labels": [
+    "agent-ready"
+  ],
   "order": 11000.0,
   "parent": null,
   "blocked_by": [
     "HODO-002"
   ],
-  "comments": [],
+  "comments": [
+    {
+      "id": "d09f2383-5fca-421e-9577-a3ba69f078af",
+      "author": "Claude",
+      "author_type": "agent",
+      "body": "## Design Decisions (2026-12-25)\n\nNo decision was left open for Fuzen. Listed to them as an assumption, without objection as reported by the project's assistant:\n\n1. **When:** after v1's engine (@HODO-002).\n2. **What:** unpack several entries at once only for large files. The size limit is found by timing, and small files keep the one-at-a-time method.\n\n**Current state**: Tsundoku's `zips.rs`, which the engine copies, unpacks entries one after another. RustyRAR unpacks them in parallel with one archive handle per thread: 0.53 s against 1.18 s on 4 MP3s and a few images, but 20.41 s against 10.34 s on 13,688 small files (@APPS-014). Whether the parallel work itself causes the small-file slowdown wasn't tested.\n\n**Assumed, not discussed**: time it with Defender on, as on Fuzen's PC. If no limit gives a clear gain, close this without a change. Cancelling, progress, passwords and the failure causes stay the same.\n\n**Effort (`s`)**: one code path in the zip reader, plus timing.",
+      "created_at": "2026-12-25T00:21:42Z",
+      "updated_at": "2026-12-25T00:21:42Z"
+    }
+  ],
+  "effort": "s",
   "template": "improvement",
   "created_at": "2026-12-24T23:07:10Z",
-  "updated_at": "2026-12-24T23:07:10Z",
+  "updated_at": "2026-12-25T00:21:42Z",
   "closed_at": null
 }
