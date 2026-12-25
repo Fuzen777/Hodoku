@@ -7,15 +7,27 @@
   "type": "feature",
   "status": "pending",
   "priority": 5,
-  "labels": [],
+  "labels": [
+    "agent-ready"
+  ],
   "order": 3000.0,
   "parent": null,
   "blocked_by": [
     "HODO-002"
   ],
-  "comments": [],
+  "comments": [
+    {
+      "id": "78d8c80a-dc2c-434c-a607-2eeb752b68af",
+      "author": "Claude",
+      "author_type": "agent",
+      "body": "## Design Decisions (2026-12-25)\n\n1. **After a right-click extraction** (Fuzen's choice): the window closes by itself on success. It stays open when something failed or was skipped, so the reason can be read.\n2. **Double-clicking an archive that Hodoku opens** (Fuzen's choice): shows the window with the archive listed, Smart / Folder / Here and a delete switch. Nothing is extracted until Fuzen chooses.\n\n## Current State\n\n- **Fuzen-UI** (`@fuzen/ui` 0.3.1 in the sibling apps, with `tauri-plugin-fuzen-title-bar`): title bar, theme button, tooltips and What's New. It has no progress bar, dialog, button, menu or toast.\n- **To copy from:** Tsundoku's `src/components` (`ProgressBar`, `Button`, `IconButton`, `SegmentedControl`, `Menu`, `ToastOverlay`) or Koma's (`SegmentedControl`, `ContextMenu`, `ToastStack`).\n- **Single instance:** Tsundoku, Koma, Terminal Control Center and Markdown BBCode all use `tauri-plugin-single-instance`, whose callback receives the second launch's arguments.\n- **Shipping:** Tsundoku has an NSIS installer for the current user, and a portable copy marked by `.portable.txt`. `Apps/Publish-Portable.ps1` publishes portable copies to `D:\\Apps\\Fuzen` and needs an entry for Hodoku.\n- **Rar limit:** Tsundoku's `unpack/rar.rs` holds a lock (`ONE_AT_A_TIME`) because UnRAR keeps state between calls. Two rar files on different drives would therefore wait for each other within one process.\n\n## Assumed\n\nListed to Fuzen without objection, as reported by the project's assistant:\n- One instance: archives added while it works join the same queue.\n- One archive at a time per drive, different drives side by side (rar excepted, see above).\n- An archive missing its password waits with a password box while the others go on. \"Save for future\" is ticked by default, and the password is saved only if it works (@HODO-001).\n- Name conflicts follow @HODO-002.\n- Progress, speed, time left, Pause and Cancel.\n- Settings holds the passwords box (one per line) and the default choices.\n- Installer and portable copy, like Tsundoku.\n\nProposed by Claude, not discussed:\n- Hodoku never makes itself the default app. Fuzen picks it in Windows.\n- The window closes by itself only once the whole queue is done, and never when it was opened by hand or by a double-click.\n- Pause needs the engine to stop and go on between chunks, and for 7-Zip to suspend its process. Add it to the engine here if @HODO-002 didn't.\n- Self-updating is not part of this task.\n\n## Effort (`l`)\n\nA new Tauri app: queue, prompts for passwords and conflicts, settings and packaging. The components and packaging have models in the sibling apps.",
+      "created_at": "2026-12-25T00:23:38Z",
+      "updated_at": "2026-12-25T00:23:38Z"
+    }
+  ],
+  "effort": "l",
   "template": "feature",
   "created_at": "2026-12-24T23:07:09Z",
-  "updated_at": "2026-12-24T23:07:09Z",
+  "updated_at": "2026-12-25T00:23:38Z",
   "closed_at": null
 }
