@@ -11,8 +11,9 @@ import {
 } from "lucide-react";
 import { attachTooltipHost } from "@fuzen/ui/core";
 import { WhatsNewModal } from "@fuzen/ui/react";
-import { ThemeButton, TitleBar } from "@fuzen/ui/tauri/react";
-import { api } from "./api";
+import { ThemeButton, TitleBar, watchOpenedNotifications } from "@fuzen/ui/tauri/react";
+import { api, isTauri } from "./api";
+import { resolveNotificationTab, type ActiveView } from "./notificationRouting";
 import { ArchiveBrowser, type BrowseTarget } from "./components/ArchiveBrowser";
 import { Button } from "./components/Button";
 import { JobRow } from "./components/JobRow";
@@ -31,8 +32,6 @@ import type {
   Theme,
   UnpackPlace,
 } from "./types";
-
-type ActiveView = "extract" | "browse" | "settings";
 
 const DEFAULT_SETTINGS: Settings = {
   defaultPlace: "smart",
@@ -182,6 +181,13 @@ function HodokuApp() {
         openInBrowser(archivePath);
       }
     });
+    const unlistenOpened = isTauri()
+      ? watchOpenedNotifications((target) => {
+          if (!mounted) return;
+          void api.markInteracted();
+          setView(resolveNotificationTab(target?.id));
+        })
+      : () => {};
     const unlistenDrop = api.onDragDrop((event) => {
       if (!mounted) return;
       if (event.type === "enter" || event.type === "over") {
@@ -213,6 +219,7 @@ function HodokuApp() {
       void unlistenQueue.then((fn) => fn());
       void unlistenNav.then((fn) => fn());
       void unlistenBrowse.then((fn) => fn());
+      unlistenOpened();
       void unlistenDrop.then((fn) => fn());
     };
   }, [openInBrowser, reportUnsupported]);
@@ -567,7 +574,7 @@ function HodokuApp() {
         mode="history"
         appName={strings.appName}
         appIcon={<img src="/favicon.svg" alt="" className="size-10 rounded-[8px]" />}
-        currentVersion={appInfo?.version ?? "0.1.16"}
+        currentVersion={appInfo?.version ?? "0.1.17"}
         releases={[]}
         onClose={() => setWhatsNewOpen(false)}
       />

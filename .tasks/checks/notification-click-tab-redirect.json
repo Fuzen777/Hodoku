@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "notification-click-tab-redirect",
+  "title": "Notification Click Tab Redirect",
+  "steps": "1. Switch Hodoku to Browse or Settings, then unfocus it. 2. Trigger an extraction failure (05-EdgeCases\\Damaged.zip) or password prompt (02-Passwords\\PromptPw-Zip.zip in Notify Only mode). 3. Click the desktop toast notification.",
+  "expected": "Hodoku focuses, switches automatically to the Extract tab, and stays open even for background right-click jobs.",
+  "tasks": [
+    "HODO-026"
+  ],
+  "runs": [
+    {
+      "id": "4a756255-9b21-469d-a02a-c68379e2a3a0",
+      "result": "partial",
+      "evidence": "Tagged Password Required, Name Conflict, and Extraction Failed notifications with with_target('extract', 'Extract'), subscribed to watchOpenedNotifications in App.tsx calling markInteracted() and switching tab via resolveNotificationTab. Passed fmt, clippy (-D warnings), npm run check (23/23 Vitest), and npm run build at v0.1.17.",
+      "author": "Gemini",
+      "author_type": "agent",
+      "ran_at": "2026-12-25T23:25:29Z"
+    }
+  ],
+  "created_at": "2026-12-25T23:25:14Z",
+  "updated_at": "2026-12-25T23:25:29Z"
+}

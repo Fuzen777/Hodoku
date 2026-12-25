@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "id": "HODO-026",
+  "aliases": [],
+  "title": "Redirect Notification Clicks to the Right Tab",
+  "description": "## Goal\n\n## Behavior\n\n## Out of Scope\n\n## Notes\n\nCouldn’t test because of @HODO-025\n",
+  "type": "feature",
+  "status": "review",
+  "priority": 5,
+  "labels": [
+    "agent-ready",
+    "quick-win"
+  ],
+  "order": 20000.0,
+  "parent": null,
+  "blocked_by": [],
+  "related": [
+    "HODO-025"
+  ],
+  "comments": [
+    {
+      "id": "1f8ccc14-bcfa-442f-93b5-8ce6b566af9e",
+      "author": "Antigravity",
+      "author_type": "agent",
+      "body": "## Design Decisions (2026-12-25 — Already Clear)\n\n**Current state**: `hodoku/src-tauri/src/lib.rs` pushes desktop notifications without `.with_target(...)`, and `hodoku/src/App.tsx` does not subscribe to `watchOpenedNotifications` (`fuzen-notifications://opened`), so clicking a toast focuses the window without switching away from `Browse` or `Settings`.\n\n**Changes**: Attach `.with_target(\"extract\", \"Extract\")` on `Password Required`, `Name Conflict`, and `Extraction Failed` notifications; subscribe to `watchOpenedNotifications` in `App.tsx` to navigate to the target tab (defaulting to `extract`) and call `api.markInteracted()` so hidden jobs clicked from a toast stay visible.\n\n**Effort (`xs`)**: Small backend target tagging + frontend event listener and unit test.",
+      "created_at": "2026-12-25T20:58:24Z",
+      "updated_at": "2026-12-25T20:58:24Z"
+    },
+    {
+      "id": "a92d0663-426a-4600-b7d7-22855cef530b",
+      "author": "Gemini",
+      "author_type": "agent",
+      "body": "## Implementation Summary (2026-12-25)\n\n- **Changes**: Added with_target('extract', 'Extract') to Password Required, Name Conflict, and Extraction Failed desktop notifications in src-tauri/src/lib.rs. Subscribed to watchOpenedNotifications in App.tsx to call markInteracted() and navigate via resolveNotificationTab() (src/notificationRouting.ts). Added 2 Vitest unit tests and bumped v0.1.17.\n- **Verification**: cargo fmt --all --check, cargo clippy --workspace --all-targets -- -D warnings, npm run check (23/23 Vitest), and npm run build passed with zero warnings. Created manual check notification-click-tab-redirect and moved to Review.",
+      "created_at": "2026-12-25T23:25:29Z",
+      "updated_at": "2026-12-25T23:25:29Z"
+    }
+  ],
+  "effort": "xs",
+  "template": "feature",
+  "review_since": "2026-12-25T23:25:29Z",
+  "changelog_entry": "**Notification Navigation** - Clicking a desktop notification now focuses Hodoku and jumps straight to the Extract tab.",
+  "created_at": "2026-12-25T20:42:27Z",
+  "updated_at": "2026-12-25T23:25:29Z",
+  "closed_at": null
+}

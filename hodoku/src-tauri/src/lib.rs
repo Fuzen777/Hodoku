@@ -342,7 +342,8 @@ fn dispatch_job_events(app: &AppHandle, events: Vec<JobEvent>) {
                                 handle.fuzen_notify(
                                     NotificationInput::info("Password Required", message)
                                         .with_tone(NotificationTone::Warning)
-                                        .with_coalesce_key("password-required"),
+                                        .with_coalesce_key("password-required")
+                                        .with_target("extract", "Extract"),
                                 );
                             }
                         }
@@ -376,7 +377,8 @@ fn dispatch_job_events(app: &AppHandle, events: Vec<JobEvent>) {
                                 handle.fuzen_notify(
                                     NotificationInput::info("Name Conflict", message)
                                         .with_tone(NotificationTone::Warning)
-                                        .with_coalesce_key("name-conflict"),
+                                        .with_coalesce_key("name-conflict")
+                                        .with_target("extract", "Extract"),
                                 );
                             }
                         }
@@ -404,7 +406,8 @@ fn dispatch_job_events(app: &AppHandle, events: Vec<JobEvent>) {
                                 format!("{archive_name}: {message}"),
                             )
                             .with_tone(NotificationTone::Error)
-                            .with_coalesce_key("extraction-error"),
+                            .with_coalesce_key("extraction-error")
+                            .with_target("extract", "Extract"),
                         );
                     }
                 }
