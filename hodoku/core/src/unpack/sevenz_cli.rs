@@ -19,7 +19,7 @@ pub(super) fn resolve_exe(override_path: Option<&Path>) -> Result<PathBuf, Failu
 }
 
 /// Lists archive entries using `7z l -ba -slt -sccUTF-8`.
-pub(super) fn list_entries(
+pub(crate) fn list_entries(
     archive: &Path,
     password: Option<&str>,
     seven_zip_path: Option<&Path>,
@@ -76,14 +76,14 @@ pub(super) fn list(
 }
 
 /// Parameters for a 7-Zip extraction run.
-pub(super) struct UnpackArgs<'a> {
-    pub(super) archive: &'a Path,
-    pub(super) password: Option<&'a str>,
-    pub(super) seven_zip_path: Option<&'a Path>,
-    pub(super) work_folder: &'a Path,
-    pub(super) listing: Listing,
-    pub(super) cancel: &'a CancelToken,
-    pub(super) pause: &'a PauseToken,
+pub(crate) struct UnpackArgs<'a> {
+    pub(crate) archive: &'a Path,
+    pub(crate) password: Option<&'a str>,
+    pub(crate) seven_zip_path: Option<&'a Path>,
+    pub(crate) work_folder: &'a Path,
+    pub(crate) listing: Listing,
+    pub(crate) cancel: &'a CancelToken,
+    pub(crate) pause: &'a PauseToken,
 }
 
 /// Extracts `args.archive` into `args.work_folder` using 7-Zip, streaming live byte & file progress.
@@ -113,12 +113,105 @@ pub(super) fn unpack(
     command = command.args(SEVENZ_CLUTTER_EXCLUDES);
     command = command.arg(out_switch).arg(archive);
 
+    run_streaming_extract(
+        &command,
+        password.is_some(),
+        listing,
+        cancel,
+        pause,
+        progress,
+    )?;
+    files::strip_clutter_in_dir(work_folder);
+    Ok(())
+}
+
+struct TempListFileGuard(PathBuf);
+
+impl Drop for TempListFileGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// Extracts only the named archive-relative paths into `args.work_folder` using a UTF-8 `@listfile`
+/// so long selections and Unicode filenames never hit Windows command-line limits.
+pub(crate) fn unpack_selected(
+    args: UnpackArgs<'_>,
+    entry_paths: &[String],
+    progress: &mut dyn FnMut(Progress),
+) -> Result<(), Failure> {
+    if entry_paths.is_empty() {
+        return Ok(());
+    }
+    let UnpackArgs {
+        archive,
+        password,
+        seven_zip_path,
+        work_folder,
+        listing,
+        cancel,
+        pause,
+    } = args;
+    let exe = resolve_exe(seven_zip_path)?;
+    fs::create_dir_all(work_folder).map_err(|error| Failure::write(work_folder, &error))?;
+
+    let mut list_name = work_folder
+        .file_name()
+        .map(|n| n.to_os_string())
+        .unwrap_or_default();
+    list_name.push(".hodoku-list.txt");
+    let list_path = work_folder.with_file_name(list_name);
+    let list_contents = entry_paths
+        .iter()
+        .map(|p| p.replace('\\', "/"))
+        .collect::<Vec<_>>()
+        .join("\r\n");
+    fs::write(&list_path, format!("{list_contents}\r\n"))
+        .map_err(|error| Failure::write(&list_path, &error))?;
+    let _list_guard = TempListFileGuard(list_path.clone());
+
+    let out_switch = format!("-o{}", work_folder.display());
+    let list_arg = format!("@{}", list_path.display());
+    let command = ProgramCommand::new(exe)
+        .args([
+            "x",
+            "-bb1",
+            "-bsp1",
+            "-sccUTF-8",
+            "-scsUTF-8",
+            "-y",
+            &format!("-p{}", password.unwrap_or("")),
+        ])
+        .arg(out_switch)
+        .arg(archive)
+        .arg(list_arg);
+
+    run_streaming_extract(
+        &command,
+        password.is_some(),
+        listing,
+        cancel,
+        pause,
+        progress,
+    )?;
+    files::strip_clutter_in_dir(work_folder);
+    Ok(())
+}
+
+fn run_streaming_extract(
+    command: &ProgramCommand,
+    had_password: bool,
+    listing: Listing,
+    cancel: &CancelToken,
+    pause: &PauseToken,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<(), Failure> {
     let mut stderr_lines = Vec::new();
     let mut stdout_errors = Vec::new();
     let mut files_done = 0_u64;
     let mut bytes_done = 0_u64;
 
-    let status = process::run_streaming(&command, cancel, pause, None, |line| match line {
+    let status = process::run_streaming(command, cancel, pause, None, |line| match line {
         OutputLine::Stdout(text) => {
             let trimmed = text.trim();
             if let Some(pct) = parse_percent(trimmed) {
@@ -159,7 +252,7 @@ pub(super) fn unpack(
             &stdout_errors.join("\n"),
             &stderr_lines.join("\n"),
             code,
-            password.is_some(),
+            had_password,
         ));
     }
 
@@ -169,7 +262,6 @@ pub(super) fn unpack(
         files_done: listing.files,
         files_total: listing.files,
     });
-    files::strip_clutter_in_dir(work_folder);
     Ok(())
 }
 
@@ -252,6 +344,7 @@ pub(super) fn parse_slt_entries(output: &str) -> (Vec<ArchiveEntry>, bool) {
                 size: *size,
                 is_dir: *is_dir,
                 is_symlink: *is_symlink,
+                encrypted: *encrypted,
             });
         }
         *size = 0;

@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "archive-browser-inspect-open-and-extract-selected",
+  "title": "Archive Browser Inspect Open and Extract Selected",
+  "steps": "1. Double-click or drop `01-Basic\\MultiItems.zip`, `01-Basic\\Sample.7z`, `01-Basic\\Bundle.tar.gz`, and `03-Split\\rar5-vols.part1.rar` from `D:\\Dev\\hodoku\\test-ground` — confirm each opens directly in **Browse** (and `.tar.gz` lists inner files, not `Bundle.tar`).\n2. Navigate folders with double-click, breadcrumbs, **Up One Level**, and `Backspace`; test the **Filter Files…** box.\n3. Double-click a file to confirm it opens in its default Windows app. Confirm the temporary folder `%TEMP%\\hodoku-view-*` disappears after closing Hodoku.\n4. Check one or more files/folders and click **Extract Selected Here** and **Extract Selected…** — confirm only those items extract and the archive stays intact.\n5. Open `02-Passwords\\PromptPw-Zip.zip` (browse immediately, prompt on double-clicking a file) and `02-Passwords\\HiddenNames-7z.7z` (locked prompt to browse), confirming **Save for Future** defaults checked.\n6. Verify **Browse** looks clean in Dark, Light, and Mica modes, and that multi-archive drops stage in **Extract** with a **Browse Contents** button per row.",
+  "expected": "Single-archive launches and drops open directly in the Browse tab; multi-archive drops stage in Extract with a Browse Contents button. ZIP, RAR, 7z, and .tar.gz archives show real inner folders/files with breadcrumbs, Up button, and recursive filter. Double-clicking a file opens it with its default Windows app from %TEMP%\\hodoku-view-<pid> (removed cleanly on exit). Selecting files/folders extracts only those items while keeping the source archive. Encrypted archives prompt inline with Save for Future checked by default. Looks crisp in Dark, Light, and Mica modes.",
+  "tasks": [
+    "HODO-009"
+  ],
+  "runs": [
+    {
+      "id": "ac5e690a-f63a-43b8-956c-eb192dcc2d5a",
+      "result": "partial",
+      "evidence": "Passed at v0.1.14: cargo fmt --all --check, cargo clippy --workspace --all-targets -- -D warnings, cargo test --workspace (72 core incl. browse ZIP/encrypted ZIP/hidden RAR/hidden 7z/tar.gz + enqueue_selected, 1 CLI, 2 desktop), npm run check (tsc -b, eslint --max-warnings 0, 21/21 Vitest incl. browseTree and ArchiveBrowser), and npm run build. Live Explorer double-click, Windows default-app launch, theme/backdrop visual check, and temp cleanup on exit left for Fuzen.",
+      "author": "Antigravity",
+      "author_type": "agent",
+      "ran_at": "2026-12-25T08:43:32Z"
+    }
+  ],
+  "created_at": "2026-12-25T08:43:32Z",
+  "updated_at": "2026-12-25T08:43:32Z"
+}

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Archive, FolderOpen, RotateCcw, Trash2, X } from "lucide-react";
+import { Archive, FolderOpen, FolderSearch, RotateCcw, Trash2, X } from "lucide-react";
 import { formatBytes } from "../format";
 import { strings } from "../strings";
 import type { StagedArchive, UnpackPlace } from "../types";
@@ -11,6 +11,7 @@ export interface StagedPanelProps {
   defaultPlace: UnpackPlace;
   defaultDelete: boolean;
   onPickFolder: () => Promise<string | null>;
+  onBrowseArchive?: (archivePath: string) => void;
   onRemoveStaged: (archivePath: string) => void;
   onClearStaged: () => void;
   onExtract: (place: UnpackPlace, deleteAfter: boolean, targetFolder: string | null) => void;
@@ -27,6 +28,7 @@ export function StagedPanel({
   defaultPlace,
   defaultDelete,
   onPickFolder,
+  onBrowseArchive,
   onRemoveStaged,
   onClearStaged,
   onExtract,
@@ -84,15 +86,28 @@ export function StagedPanel({
                 {formatBytes(item.sizeBytes)} · {item.folder}
               </div>
             </div>
-            <button
-              type="button"
-              aria-label={strings.staged.removeItem}
-              data-tooltip={strings.staged.removeItem}
-              onClick={() => onRemoveStaged(item.archivePath)}
-              className="inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] text-fg-muted hover:text-fg hover:bg-control-hover cursor-pointer"
-            >
-              <X className="size-3.5" />
-            </button>
+            <div className="flex items-center gap-0.5 shrink-0">
+              {onBrowseArchive && (
+                <button
+                  type="button"
+                  aria-label={strings.staged.browseItem}
+                  data-tooltip={strings.staged.browseItem}
+                  onClick={() => onBrowseArchive(item.archivePath)}
+                  className="inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] text-fg-muted hover:text-fg hover:bg-control-hover cursor-pointer"
+                >
+                  <FolderSearch className="size-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label={strings.staged.removeItem}
+                data-tooltip={strings.staged.removeItem}
+                onClick={() => onRemoveStaged(item.archivePath)}
+                className="inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] text-fg-muted hover:text-fg hover:bg-control-hover cursor-pointer"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
           </li>
         ))}
       </ul>

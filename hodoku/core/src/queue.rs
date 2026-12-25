@@ -17,9 +17,9 @@ use crate::passwords::PasswordStore;
 use crate::pause::PauseToken;
 use crate::room::{self, DiskSpace, SystemDisks};
 use crate::unpack::{
-    self, ArchiveSet, Conflict, ConflictAction, ConflictResolution, Progress, Request, UnpackError,
-    UnpackPlace, UnpackProblem, is_supported_archive_path, recycle_archive_if_complete, sets_among,
-    temp_work_folder_in,
+    self, ArchiveSet, Conflict, ConflictAction, ConflictResolution, Progress, Request,
+    SelectiveRequest, UnpackError, UnpackPlace, UnpackProblem, is_supported_archive_path,
+    recycle_archive_if_complete, sets_among, temp_work_folder_in,
 };
 use crate::window_delay::estimate_remaining_secs;
 
@@ -113,6 +113,8 @@ pub struct JobSnapshot {
     pub bytes_per_sec: f64,
     pub eta_seconds: Option<f64>,
     pub created_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_count: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -205,6 +207,17 @@ impl ConflictWaiter {
     }
 }
 
+/// Selective extraction payload enqueued from the Archive Browser.
+#[derive(Debug, Clone)]
+pub struct SelectionSpec {
+    pub entry_indices: Vec<u32>,
+    pub entry_paths: Vec<String>,
+    pub strip_prefix: Option<String>,
+    pub expected_bytes: u64,
+    pub expected_files: u64,
+    pub cached_inner_tar: Option<PathBuf>,
+}
+
 struct RunJobArgs {
     job_id: JobId,
     set: ArchiveSet,
@@ -214,7 +227,9 @@ struct RunJobArgs {
     cancel: CancelToken,
     pause: PauseToken,
     pending_pw: Option<(String, bool)>,
+    session_password: Option<String>,
     remembered_conflict: Option<ConflictAction>,
+    selection: Option<SelectionSpec>,
 }
 
 struct JobEntry {
@@ -227,9 +242,11 @@ struct JobEntry {
     cancel: CancelToken,
     pause: PauseToken,
     pending_password: Option<(String, bool)>,
+    session_password: Option<String>,
     wrong_attempts: u32,
     remembered_conflict: Option<ConflictAction>,
     conflict_waiter: Option<Arc<ConflictWaiter>>,
+    selection: Option<SelectionSpec>,
 }
 
 struct Inner {
@@ -479,7 +496,8 @@ impl ExtractionQueue {
                     .as_ref()
                     .map(|p| normalize_path_key(&p.display().to_string()));
                 if let Some(existing) = inner.jobs.iter().find(|job| {
-                    normalize_path_key(&job.snapshot.archive_path) == norm_archive
+                    job.selection.is_none()
+                        && normalize_path_key(&job.snapshot.archive_path) == norm_archive
                         && job.place == place
                         && job.delete_after == delete_after
                         && job
@@ -511,6 +529,7 @@ impl ExtractionQueue {
                     bytes_per_sec: 0.0,
                     eta_seconds: None,
                     created_ms: now,
+                    selected_count: None,
                 };
                 inner.jobs.push(JobEntry {
                     set,
@@ -522,9 +541,11 @@ impl ExtractionQueue {
                     cancel: CancelToken::new(),
                     pause: PauseToken::new(),
                     pending_password: None,
+                    session_password: None,
                     wrong_attempts: 0,
                     remembered_conflict: None,
                     conflict_waiter: None,
+                    selection: None,
                 });
                 inner
                     .drive_queues
@@ -543,6 +564,87 @@ impl ExtractionQueue {
             self.spawn_drive_worker(drive);
         }
         job_ids
+    }
+
+    /// Enqueues a selective extraction job for items picked in the Archive Browser.
+    pub fn enqueue_selected(
+        self: &Arc<Self>,
+        set: ArchiveSet,
+        selection: SelectionSpec,
+        selected_display_count: usize,
+        target_folder: PathBuf,
+        initial_password: Option<String>,
+    ) -> JobId {
+        let mut drive_to_spawn = None;
+        let (job_id, snapshot) = {
+            let mut inner = self
+                .inner
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+            if inner.shutting_down {
+                return id;
+            }
+            let first_path = set.first().map(Path::to_path_buf).unwrap_or_else(|| {
+                set.parts()
+                    .next()
+                    .map(Path::to_path_buf)
+                    .unwrap_or_else(|| set.folder().join(set.name()))
+            });
+            let drive = room::drive_name(&target_folder);
+            let snapshot = JobSnapshot {
+                id,
+                name: set.name(),
+                archive_path: first_path.display().to_string(),
+                parts_count: set.parts().count(),
+                format: set.format.label().to_owned(),
+                drive: drive.clone(),
+                place: UnpackPlace::InPlace,
+                delete_after: false,
+                target_folder: Some(target_folder.display().to_string()),
+                status: JobStatus::Queued,
+                progress: Progress {
+                    bytes_done: 0,
+                    bytes_total: selection.expected_bytes,
+                    files_done: 0,
+                    files_total: selection.expected_files,
+                },
+                bytes_per_sec: 0.0,
+                eta_seconds: None,
+                created_ms: now_ms(),
+                selected_count: Some(selected_display_count),
+            };
+            inner.jobs.push(JobEntry {
+                set,
+                drive: drive.clone(),
+                place: UnpackPlace::InPlace,
+                delete_after: false,
+                target_folder: Some(target_folder),
+                snapshot,
+                cancel: CancelToken::new(),
+                pause: PauseToken::new(),
+                pending_password: None,
+                session_password: initial_password,
+                wrong_attempts: 0,
+                remembered_conflict: None,
+                conflict_waiter: None,
+                selection: Some(selection),
+            });
+            inner
+                .drive_queues
+                .entry(drive.clone())
+                .or_default()
+                .push_back(id);
+            if inner.active_drives.insert(drive.clone()) {
+                drive_to_spawn = Some(drive);
+            }
+            (id, build_snapshot(&inner))
+        };
+        self.emit_snapshot(snapshot);
+        if let Some(drive) = drive_to_spawn {
+            self.spawn_drive_worker(drive);
+        }
+        job_id
     }
 
     pub fn submit_password(
@@ -853,7 +955,9 @@ impl ExtractionQueue {
                         cancel: job.cancel.clone(),
                         pause: job.pause.clone(),
                         pending_pw,
+                        session_password: job.session_password.clone(),
                         remembered_conflict: job.remembered_conflict,
+                        selection: job.selection.clone(),
                     };
                     let snap = build_snapshot(&inner);
                     (args, snap)
@@ -877,7 +981,9 @@ impl ExtractionQueue {
             cancel,
             pause,
             pending_pw,
+            session_password,
             mut remembered_conflict,
+            selection,
         } = args;
         let set = &set;
         let target_folder = target_folder.as_deref();
@@ -889,23 +995,21 @@ impl ExtractionQueue {
         if let Some((pw, save)) = pending_pw {
             user_supplied_pw = Some((pw.clone(), save));
             candidates.push(pw);
-        } else if let Ok(saved) = self.passwords.list() {
-            candidates = saved;
+        } else {
+            if let Some(pw) = session_password {
+                candidates.push(pw);
+            }
+            if let Ok(saved) = self.passwords.list() {
+                for pw in saved {
+                    if !candidates.contains(&pw) {
+                        candidates.push(pw);
+                    }
+                }
+            }
         }
 
         let target = target_folder.unwrap_or_else(|| set.folder());
         let work_folder = temp_work_folder_in(target);
-        let request = Request {
-            set,
-            passwords: &candidates,
-            place,
-            target_folder,
-            work_folder: &work_folder,
-            disks: self.disks.as_ref(),
-            cancel,
-            pause,
-            seven_zip_path: self.seven_zip_path.as_deref(),
-        };
 
         let started_at = Instant::now();
         let mut last_emit = Instant::now() - PROGRESS_THROTTLE;
@@ -999,7 +1103,38 @@ impl ExtractionQueue {
             answer
         };
 
-        let outcome = unpack::unpack(&request, &mut on_progress, &mut on_conflict);
+        let outcome = if let Some(sel) = &selection {
+            let selective = SelectiveRequest {
+                set,
+                passwords: &candidates,
+                entry_indices: &sel.entry_indices,
+                entry_paths: &sel.entry_paths,
+                strip_prefix: sel.strip_prefix.as_deref(),
+                expected_bytes: sel.expected_bytes,
+                expected_files: sel.expected_files,
+                cached_inner_tar: sel.cached_inner_tar.as_deref(),
+                target_folder: target,
+                work_folder: &work_folder,
+                disks: self.disks.as_ref(),
+                cancel,
+                pause,
+                seven_zip_path: self.seven_zip_path.as_deref(),
+            };
+            unpack::unpack_selected(&selective, &mut on_progress, &mut on_conflict)
+        } else {
+            let request = Request {
+                set,
+                passwords: &candidates,
+                place,
+                target_folder,
+                work_folder: &work_folder,
+                disks: self.disks.as_ref(),
+                cancel,
+                pause,
+                seven_zip_path: self.seven_zip_path.as_deref(),
+            };
+            unpack::unpack(&request, &mut on_progress, &mut on_conflict)
+        };
 
         let final_snapshot = {
             let mut inner = self
@@ -1236,5 +1371,60 @@ mod tests {
         assert_eq!(first.job_ids.len(), 1);
         assert_eq!(second.job_ids, first.job_ids);
         assert_eq!(queue.snapshot().jobs.len(), 1);
+    }
+
+    #[test]
+    fn enqueue_selected_extracts_subset_and_keeps_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("Bundle.zip");
+        make_zip(
+            &archive,
+            &[
+                ("docs/keep.txt", b"wanted"),
+                ("docs/skip.txt", b"unwanted"),
+                ("other.txt", b"ignore"),
+            ],
+            None,
+        );
+        let out_dir = dir.path().join("out");
+        let set = sets_among(std::slice::from_ref(&archive)).remove(0);
+
+        let queue = ExtractionQueue::new(
+            PasswordStore::at(dir.path().join("pw.txt")),
+            Arc::new(Roomy),
+            None,
+            Arc::new(|_| {}),
+        );
+
+        let id = queue.enqueue_selected(
+            set,
+            SelectionSpec {
+                entry_indices: vec![0],
+                entry_paths: vec!["docs/keep.txt".to_owned()],
+                strip_prefix: Some("docs".to_owned()),
+                expected_bytes: 6,
+                expected_files: 1,
+                cached_inner_tar: None,
+            },
+            1,
+            out_dir.clone(),
+            None,
+        );
+
+        wait_until(|| {
+            queue
+                .snapshot()
+                .jobs
+                .iter()
+                .any(|j| j.id == id && matches!(j.status, JobStatus::Done { .. }))
+        });
+
+        let snap = queue.snapshot();
+        let job = snap.jobs.iter().find(|j| j.id == id).unwrap();
+        assert_eq!(job.selected_count, Some(1));
+        assert!(archive.exists());
+        assert_eq!(fs::read(out_dir.join("keep.txt")).unwrap(), b"wanted");
+        assert!(!out_dir.join("skip.txt").exists());
+        assert!(!out_dir.join("other.txt").exists());
     }
 }

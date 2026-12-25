@@ -294,33 +294,141 @@ pub(super) fn list(first: &Path, password: Option<&str>) -> Result<Listing, Fail
     Ok(listing)
 }
 
-pub(super) fn list_entries(
+pub(crate) fn list_entries(
     first: &Path,
     password: Option<&str>,
-) -> Result<Vec<ArchiveEntry>, Failure> {
+) -> Result<(Vec<ArchiveEntry>, bool), Failure> {
     let _guard = one_at_a_time()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let session = Session::new(password, None);
     let handle = open(first, native::RAR_OM_LIST, &session)?;
     let mut entries = Vec::new();
+    let mut has_encrypted = false;
     let mut index = 0_u32;
     while let Some(header) = next_header(&handle, &session)? {
         // SAFETY: `header.filename_w` is a NUL-terminated fixed buffer.
-        let path = unsafe { wide_string(header.filename_w.as_ptr(), header.filename_w.len()) };
+        let path = unsafe { wide_string(header.filename_w.as_ptr(), header.filename_w.len()) }
+            .replace('\\', "/");
+        let is_dir = is_directory(&header);
+        let is_symlink = header.redir_type != 0;
+        let encrypted = header.flags & native::RHDF_ENCRYPTED != 0;
+        if !is_dir && !is_symlink && encrypted {
+            has_encrypted = true;
+        }
         entries.push(ArchiveEntry {
             index,
             path,
             size: size_of(&header),
-            is_dir: is_directory(&header),
-            is_symlink: header.redir_type != 0,
+            is_dir,
+            is_symlink,
+            encrypted,
         });
         process(&handle, &session, native::RAR_SKIP)?;
         index = index
             .checked_add(1)
             .ok_or_else(|| Failure::Unsupported("too many archive entries".to_owned()))?;
     }
-    Ok(entries)
+    Ok((entries, has_encrypted))
+}
+
+pub(super) fn unpack_selected(
+    first: &Path,
+    selected_indices: &HashSet<u32>,
+    password: Option<&str>,
+    output: &mut Output,
+) -> Result<(), Failure> {
+    if selected_indices.is_empty() {
+        return Ok(());
+    }
+    let _guard = one_at_a_time()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let session = Session::new(password, Some(output));
+    let handle = open(first, native::RAR_OM_EXTRACT, &session)?;
+    let mut index = 0_u32;
+    let mut remaining = selected_indices.len();
+    while let Some(header) = next_header(&handle, &session)? {
+        if session
+            .with_output(|out| out.wait_ready())
+            .is_some_and(|ready| !ready)
+        {
+            return Err(Failure::Cancelled);
+        }
+        if !selected_indices.contains(&index) {
+            process(&handle, &session, native::RAR_SKIP)?;
+            index = index.saturating_add(1);
+            continue;
+        }
+        remaining = remaining.saturating_sub(1);
+        // SAFETY: `header.filename_w` is a NUL-terminated fixed buffer.
+        let name = unsafe { wide_string(header.filename_w.as_ptr(), header.filename_w.len()) };
+        if clutter::is_clutter(&name) {
+            process(&handle, &session, native::RAR_SKIP)?;
+            index = index.saturating_add(1);
+            if remaining == 0 {
+                break;
+            }
+            continue;
+        }
+        let modified_ticks = u64::from(header.mtime_high) << 32 | u64::from(header.mtime_low);
+        let modified = (modified_ticks != 0)
+            .then(|| from_file_time(modified_ticks))
+            .flatten();
+        if header.redir_type != 0 {
+            session.with_output(|out| out.leave_out(&name));
+            process(&handle, &session, native::RAR_SKIP)?;
+            index = index.saturating_add(1);
+            if remaining == 0 {
+                break;
+            }
+            continue;
+        }
+        if is_directory(&header) {
+            session
+                .with_output(|out| out.directory(&name))
+                .transpose()?;
+            process(&handle, &session, native::RAR_SKIP)?;
+            index = index.saturating_add(1);
+            if remaining == 0 {
+                break;
+            }
+            continue;
+        }
+        let entry = session
+            .with_output(|out| out.open(&name))
+            .transpose()?
+            .flatten();
+        let Some(entry) = entry else {
+            process(&handle, &session, native::RAR_SKIP)?;
+            index = index.saturating_add(1);
+            if remaining == 0 {
+                break;
+            }
+            continue;
+        };
+        session.writing.borrow_mut().entry = Some(entry);
+        let tested = process(&handle, &session, native::RAR_TEST);
+        let entry = session.writing.borrow_mut().entry.take();
+        match (tested, entry) {
+            (Ok(()), Some(entry)) => {
+                entry.close(modified)?;
+                session.with_output(Output::finish_file);
+            }
+            (Err(failure), entry) => {
+                if let Some(entry) = entry {
+                    entry.discard();
+                }
+                return Err(failure);
+            }
+            (Ok(()), None) => {}
+        }
+        index = index.saturating_add(1);
+        if remaining == 0 {
+            break;
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn extract_entries_to(

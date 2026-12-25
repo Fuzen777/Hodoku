@@ -1,9 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Archive, FolderPlus, Pause, Play, Settings as SettingsIcon, Trash2, Upload } from "lucide-react";
+import {
+  Archive,
+  FolderPlus,
+  FolderSearch,
+  Pause,
+  Play,
+  Settings as SettingsIcon,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import { attachTooltipHost } from "@fuzen/ui/core";
 import { WhatsNewModal } from "@fuzen/ui/react";
 import { ThemeButton, TitleBar } from "@fuzen/ui/tauri/react";
 import { api } from "./api";
+import { ArchiveBrowser, type BrowseTarget } from "./components/ArchiveBrowser";
 import { Button } from "./components/Button";
 import { JobRow } from "./components/JobRow";
 import { SettingsView } from "./components/SettingsView";
@@ -22,7 +32,7 @@ import type {
   UnpackPlace,
 } from "./types";
 
-type ActiveView = "extract" | "settings";
+type ActiveView = "extract" | "browse" | "settings";
 
 const DEFAULT_SETTINGS: Settings = {
   defaultPlace: "smart",
@@ -68,8 +78,21 @@ function HodokuApp() {
   const passwordSaveChainRef = useRef<Promise<void>>(Promise.resolve());
   const [passwordsPath, setPasswordsPath] = useState("");
   const [queue, setQueue] = useState<QueueSnapshot>({ staged: [], jobs: [] });
+  const stagedCountRef = useRef(0);
+  const [browseTarget, setBrowseTarget] = useState<BrowseTarget | null>(null);
+  const browseSeqRef = useRef(0);
   const [dragging, setDragging] = useState(false);
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+
+  const openInBrowser = useCallback((archivePath: string) => {
+    browseSeqRef.current += 1;
+    setBrowseTarget({ path: archivePath, seq: browseSeqRef.current });
+    setView("browse");
+  }, []);
+
+  useEffect(() => {
+    stagedCountRef.current = queue.staged.length;
+  }, [queue.staged.length]);
 
   const reportUnsupported = useCallback(
     (count: number) => {
@@ -113,13 +136,15 @@ function HodokuApp() {
   useEffect(() => {
     let mounted = true;
     const init = async () => {
-      const [info, loadedSettings, loadedPasswords, snapshot, menuStatus] = await Promise.all([
-        api.appInfo(),
-        api.getSettings(),
-        api.getPasswords(),
-        api.queueSnapshot(),
-        api.contextMenuStatus(),
-      ]);
+      const [info, loadedSettings, loadedPasswords, snapshot, menuStatus, pendingBrowse] =
+        await Promise.all([
+          api.appInfo(),
+          api.getSettings(),
+          api.getPasswords(),
+          api.queueSnapshot(),
+          api.contextMenuStatus(),
+          api.takePendingBrowse(),
+        ]);
       if (!mounted) return;
       setAppInfo(info);
       setSettings(loadedSettings);
@@ -131,6 +156,10 @@ function HodokuApp() {
       setPasswordsBase(loadedPasswords.passwords);
       setPasswordsPath(loadedPasswords.path);
       setQueue(snapshot);
+      stagedCountRef.current = snapshot.staged.length;
+      if (pendingBrowse) {
+        openInBrowser(pendingBrowse);
+      }
       requestAnimationFrame(() => {
         void api.uiReady();
       });
@@ -138,11 +167,19 @@ function HodokuApp() {
     void init();
 
     const unlistenQueue = api.onQueue((snapshot) => {
-      if (mounted) setQueue(snapshot);
+      if (mounted) {
+        stagedCountRef.current = snapshot.staged.length;
+        setQueue(snapshot);
+      }
     });
     const unlistenNav = api.onNav((next) => {
-      if (mounted && (next === "extract" || next === "settings")) {
+      if (mounted && (next === "extract" || next === "browse" || next === "settings")) {
         setView(next);
+      }
+    });
+    const unlistenBrowse = api.onBrowse((archivePath) => {
+      if (mounted && archivePath) {
+        openInBrowser(archivePath);
       }
     });
     const unlistenDrop = api.onDragDrop((event) => {
@@ -156,9 +193,17 @@ function HodokuApp() {
         const paths = event.paths ?? [];
         if (paths.length === 0) return;
         void api.markInteracted();
-        void api.stageArchives(paths).then((res) => {
-          reportUnsupported(res.unsupported.length);
-          setView("extract");
+        void api.inspectDroppedPaths(paths).then((info) => {
+          reportUnsupported(info.unsupported.length);
+          if (info.archivePaths.length === 1 && stagedCountRef.current === 0) {
+            openInBrowser(info.archivePaths[0]);
+            return;
+          }
+          if (info.archivePaths.length > 0) {
+            void api.stageArchives(paths).then(() => {
+              setView("extract");
+            });
+          }
         });
       }
     });
@@ -167,9 +212,10 @@ function HodokuApp() {
       mounted = false;
       void unlistenQueue.then((fn) => fn());
       void unlistenNav.then((fn) => fn());
+      void unlistenBrowse.then((fn) => fn());
       void unlistenDrop.then((fn) => fn());
     };
-  }, [reportUnsupported]);
+  }, [openInBrowser, reportUnsupported]);
 
   const handleSaveSettings = async (next: Settings) => {
     const previous = settings;
@@ -228,8 +274,44 @@ function HodokuApp() {
   const handleAddArchives = async () => {
     const chosen = await api.pickArchives();
     if (chosen.length === 0) return;
-    const res = await api.stageArchives(chosen);
-    reportUnsupported(res.unsupported.length);
+    const info = await api.inspectDroppedPaths(chosen);
+    reportUnsupported(info.unsupported.length);
+    if (info.archivePaths.length === 1 && stagedCountRef.current === 0) {
+      openInBrowser(info.archivePaths[0]);
+      return;
+    }
+    if (info.archivePaths.length > 0) {
+      await api.stageArchives(chosen);
+      setView("extract");
+    }
+  };
+
+  const handleExtractSelected = async (
+    archivePath: string,
+    selectedPaths: string[],
+    stripPrefix: string | null,
+    targetFolder: string,
+  ) => {
+    const jobId = await api.extractArchiveEntries(
+      archivePath,
+      selectedPaths,
+      stripPrefix,
+      targetFolder,
+    );
+    setView("extract");
+    return jobId;
+  };
+
+  const handleExtractAllFromBrowser = async (
+    archivePath: string,
+    place: UnpackPlace,
+    deleteAfter: boolean,
+    targetFolder: string | null,
+  ) => {
+    await api.enqueueArchives([archivePath], place, deleteAfter, targetFolder);
+    if (deleteAfter) {
+      setBrowseTarget(null);
+    }
     setView("extract");
   };
 
@@ -292,6 +374,22 @@ function HodokuApp() {
               </button>
               <button
                 type="button"
+                aria-current={view === "browse" ? "page" : undefined}
+                onClick={() => setView("browse")}
+                className={`relative inline-flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-sm font-medium transition-colors cursor-pointer ${
+                  view === "browse"
+                    ? "text-fg"
+                    : "text-fg-secondary hover:text-fg hover:bg-control"
+                }`}
+              >
+                <FolderSearch className="size-4" />
+                <span>{strings.nav.browse}</span>
+                {view === "browse" && (
+                  <span className="absolute bottom-0 left-2 right-2 h-0.5 rounded-full bg-progress-fill" />
+                )}
+              </button>
+              <button
+                type="button"
                 aria-current={view === "settings" ? "page" : undefined}
                 onClick={() => setView("settings")}
                 className={`relative inline-flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-sm font-medium transition-colors cursor-pointer ${
@@ -333,7 +431,25 @@ function HodokuApp() {
 
       <main className="flex-1 overflow-y-auto px-5 pt-4 pb-5">
         <div className="mx-auto max-w-3xl flex flex-col gap-4">
-          {view === "settings" && appInfo ? (
+          <div className={view === "browse" ? "" : "hidden"}>
+            <ArchiveBrowser
+              target={browseTarget}
+              defaultPlace={settings.defaultPlace}
+              defaultDelete={settings.defaultDelete}
+              onBrowseArchive={(path, pw, save) => api.browseArchive(path, pw, save)}
+              onOpenEntry={(archivePath, entryIndex, pw, save) =>
+                api.openArchiveEntry(archivePath, entryIndex, pw, save)
+              }
+              onExtractSelected={handleExtractSelected}
+              onExtractAll={handleExtractAllFromBrowser}
+              onPickArchive={() => api.pickSingleArchive()}
+              onPickFolder={(defaultPath) => api.pickFolder(defaultPath)}
+              onChooseAnother={(path) => openInBrowser(path)}
+              onErrorToast={(msg) => toast.show({ tone: "error", title: msg })}
+            />
+          </div>
+
+          {view === "browse" ? null : view === "settings" && appInfo ? (
             <SettingsView
               appInfo={appInfo}
               settings={settings}
@@ -370,6 +486,7 @@ function HodokuApp() {
                   defaultPlace={settings.defaultPlace}
                   defaultDelete={settings.defaultDelete}
                   onPickFolder={() => api.pickFolder()}
+                  onBrowseArchive={openInBrowser}
                   onRemoveStaged={(path) => void api.removeStaged(path)}
                   onClearStaged={() => void api.clearStaged()}
                   onExtract={handleExtractStaged}
@@ -450,7 +567,7 @@ function HodokuApp() {
         mode="history"
         appName={strings.appName}
         appIcon={<img src="/favicon.svg" alt="" className="size-10 rounded-[8px]" />}
-        currentVersion={appInfo?.version ?? "0.1.13"}
+        currentVersion={appInfo?.version ?? "0.1.14"}
         releases={[]}
         onClose={() => setWhatsNewOpen(false)}
       />

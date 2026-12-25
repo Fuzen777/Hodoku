@@ -1,6 +1,7 @@
 //! Hodoku's UI-free core library.
 
 pub mod atomic_file;
+pub mod browse;
 pub mod cancel;
 pub mod context_menu;
 pub mod data_folder;

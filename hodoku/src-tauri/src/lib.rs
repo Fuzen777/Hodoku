@@ -4,23 +4,30 @@
 mod appearance;
 mod args;
 
+use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use args::{LaunchIntent, StartupIntentBuffer};
+use hodoku_core::browse::{self, BrowseArchiveInfo, InspectOutcome, ViewTempSession};
+use hodoku_core::cancel::CancelToken;
 use hodoku_core::context_menu::{self, ContextMenuStatus, WindowsRegistry};
 use hodoku_core::data_folder;
 use hodoku_core::notifications::{JobEvent, NotificationTracker};
 use hodoku_core::passwords::{PasswordStore, parse_box_lines};
 use hodoku_core::queue::{
-    EnqueueResult, ExtractionQueue, JobId, QueueEvent, QueueSnapshot, StageResult,
+    EnqueueResult, ExtractionQueue, JobId, QueueEvent, QueueSnapshot, SelectionSpec, StageResult,
 };
+use hodoku_core::room::SystemDisks;
 use hodoku_core::settings::{AttentionMode, Settings, SettingsStore};
 use hodoku_core::taskbar::{self, TaskbarProgress};
-use hodoku_core::unpack::{ConflictResolution, UnpackPlace};
+use hodoku_core::unpack::{
+    ArchiveEntry, ArchiveSet, ConflictResolution, UnpackPlace, UnpackProblem,
+    is_supported_archive_path, sets_among,
+};
 use hodoku_core::window_delay::{
     LaunchMode, VisibilityAction, VisibilityInput, WindowVisibilityPolicy,
 };
@@ -36,6 +43,7 @@ use tauri_plugin_window_state::StateFlags;
 
 const QUEUE_EVENT_NAME: &str = "hodoku://queue";
 const NAV_EVENT_NAME: &str = "hodoku://nav";
+const BROWSE_EVENT_NAME: &str = "hodoku://browse";
 const MONITOR_INTERVAL: Duration = Duration::from_millis(100);
 const UI_READY_FALLBACK: Duration = Duration::from_secs(3);
 const TASKBAR_PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
@@ -165,12 +173,76 @@ struct PasswordsPayload {
     path: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DroppedPathsInfo {
+    archive_paths: Vec<String>,
+    unsupported: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum BrowseArchiveResponse {
+    Opened(BrowseArchiveInfo),
+    #[serde(rename_all = "camelCase")]
+    Locked {
+        archive_path: String,
+        name: String,
+        format: String,
+        folder: String,
+        parts_count: usize,
+        size_bytes: u64,
+        tried: u32,
+        wrong_attempt: bool,
+    },
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum OpenEntryResponse {
+    Opened {
+        path: String,
+        unlocked: bool,
+    },
+    #[serde(rename_all = "camelCase")]
+    NeedsPassword {
+        wrong_attempt: bool,
+    },
+}
+
+struct BrowseSession {
+    set: ArchiveSet,
+    entries: Vec<ArchiveEntry>,
+    has_encrypted: bool,
+    verified_password: Option<String>,
+    cached_inner_tar: Option<PathBuf>,
+}
+
 struct AppState {
     data_folder: PathBuf,
     settings: Arc<SettingsStore>,
     passwords: PasswordStore,
     queue: Arc<ExtractionQueue>,
     visibility: Mutex<VisibilityController>,
+    browse_temp: ViewTempSession,
+    browse_sessions: Mutex<HashMap<String, BrowseSession>>,
+    pending_browse: Mutex<Option<String>>,
+}
+
+fn normalize_session_key(raw: &str) -> String {
+    raw.strip_prefix(r"\\?\")
+        .unwrap_or(raw)
+        .replace('/', r"\")
+        .to_lowercase()
+}
+
+fn primary_path_of(set: &ArchiveSet) -> PathBuf {
+    set.first().map(Path::to_path_buf).unwrap_or_else(|| {
+        set.parts()
+            .next()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| set.folder().join(set.name()))
+    })
 }
 
 struct VisibilityController {
@@ -447,12 +519,34 @@ fn handle_intent(app: &AppHandle, state: &Arc<AppState>, intent: LaunchIntent) {
                 vis.policy.pin_visible();
                 vis.user_interacted = true;
             }
-            state.queue.stage_paths(&paths);
-            reveal_main_window(app, state);
-            if let Some(window) = app.get_webview_window("main") {
-                focus_window(&window);
+            let valid_paths: Vec<PathBuf> = paths
+                .iter()
+                .filter(|p| is_supported_archive_path(p))
+                .cloned()
+                .collect();
+            let sets = sets_among(&valid_paths);
+            let open_single_in_browser =
+                sets.len() == 1 && state.queue.snapshot().staged.is_empty();
+            if open_single_in_browser {
+                let first_path_str = primary_path_of(&sets[0]).display().to_string();
+                *state
+                    .pending_browse
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                    Some(first_path_str.clone());
+                reveal_main_window(app, state);
+                if let Some(window) = app.get_webview_window("main") {
+                    focus_window(&window);
+                }
+                let _ = app.emit(BROWSE_EVENT_NAME, first_path_str);
+            } else {
+                state.queue.stage_paths(&paths);
+                reveal_main_window(app, state);
+                if let Some(window) = app.get_webview_window("main") {
+                    focus_window(&window);
+                }
+                let _ = app.emit(NAV_EVENT_NAME, "extract");
             }
-            let _ = app.emit(NAV_EVENT_NAME, "extract");
         }
         LaunchIntent::AutoExtract {
             paths,
@@ -718,6 +812,312 @@ fn save_passwords(
 }
 
 #[tauri::command]
+fn take_pending_browse(state: State<'_, Arc<AppState>>) -> Option<String> {
+    state
+        .pending_browse
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
+}
+
+#[tauri::command]
+fn inspect_dropped_paths(paths: Vec<String>) -> DroppedPathsInfo {
+    let mut valid_paths = Vec::new();
+    let mut unsupported = Vec::new();
+    for raw in paths {
+        let path = PathBuf::from(&raw);
+        if is_supported_archive_path(&path) {
+            valid_paths.push(path);
+        } else {
+            unsupported.push(raw);
+        }
+    }
+    let archive_paths = sets_among(&valid_paths)
+        .iter()
+        .map(|set| primary_path_of(set).display().to_string())
+        .collect();
+    DroppedPathsInfo {
+        archive_paths,
+        unsupported,
+    }
+}
+
+#[tauri::command]
+async fn browse_archive(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    password: Option<String>,
+    save_for_future: Option<bool>,
+) -> Result<BrowseArchiveResponse, String> {
+    let app_state = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        {
+            let mut vis = app_state
+                .visibility
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            vis.user_interacted = true;
+            vis.policy.pin_visible();
+        }
+        let target_path = PathBuf::from(&path);
+        let set = ArchiveSet::from_path(&target_path)
+            .ok_or_else(|| "This file isn't a supported archive.".to_owned())?;
+        let key = normalize_session_key(&primary_path_of(&set).display().to_string());
+        let raw_key = normalize_session_key(&path);
+
+        let explicit_password = password.filter(|pw| !pw.is_empty());
+        let mut candidates = Vec::new();
+        if let Some(pw) = &explicit_password {
+            candidates.push(pw.clone());
+        } else {
+            let cached_pw = app_state
+                .browse_sessions
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(&key)
+                .and_then(|session| session.verified_password.clone());
+            if let Some(pw) = cached_pw {
+                candidates.push(pw);
+            }
+            if let Ok(saved) = app_state.passwords.list() {
+                for pw in saved {
+                    if !candidates.contains(&pw) {
+                        candidates.push(pw);
+                    }
+                }
+            }
+        }
+
+        let tar_cache_dir = app_state.browse_temp.tar_cache_dir();
+        let cancel = CancelToken::new();
+        let outcome = browse::inspect_archive(&set, &candidates, &tar_cache_dir, None, &cancel)
+            .map_err(|problem| problem.to_string())?;
+
+        // Clear matching pending_browse once we actually inspect it.
+        {
+            let mut pending = app_state
+                .pending_browse
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if pending.as_deref().is_some_and(|p| {
+                let norm = normalize_session_key(p);
+                norm == key || norm == raw_key
+            }) {
+                *pending = None;
+            }
+        }
+
+        match outcome {
+            InspectOutcome::Opened {
+                info,
+                used_password,
+                cached_inner_tar,
+            } => {
+                if let Some(used_pw) = &used_password {
+                    let should_save = if explicit_password.is_some() {
+                        save_for_future.unwrap_or(true)
+                    } else {
+                        true
+                    };
+                    if should_save {
+                        let _ = app_state.passwords.record_used(used_pw);
+                    }
+                }
+                let session = BrowseSession {
+                    set,
+                    entries: info.entries.clone(),
+                    has_encrypted: info.has_encrypted,
+                    verified_password: used_password,
+                    cached_inner_tar,
+                };
+                app_state
+                    .browse_sessions
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .insert(key, session);
+                Ok(BrowseArchiveResponse::Opened(info))
+            }
+            InspectOutcome::Locked {
+                archive_path,
+                name,
+                format,
+                folder,
+                parts_count,
+                size_bytes,
+                tried,
+            } => Ok(BrowseArchiveResponse::Locked {
+                archive_path,
+                name,
+                format,
+                folder,
+                parts_count,
+                size_bytes,
+                tried,
+                wrong_attempt: explicit_password.is_some(),
+            }),
+        }
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+async fn open_archive_entry(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    archive_path: String,
+    entry_index: u32,
+    password: Option<String>,
+    save_for_future: Option<bool>,
+) -> Result<OpenEntryResponse, String> {
+    let app_state = Arc::clone(state.inner());
+    let app_handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let key = normalize_session_key(&archive_path);
+        let (set, entry, has_encrypted, cached_inner_tar, session_pw) = {
+            let sessions = app_state
+                .browse_sessions
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let session = sessions
+                .get(&key)
+                .ok_or_else(|| "This archive isn't open right now.".to_owned())?;
+            let entry = session
+                .entries
+                .iter()
+                .find(|e| e.index == entry_index)
+                .cloned()
+                .ok_or_else(|| "The selected file wasn't found in this archive.".to_owned())?;
+            (
+                session.set.clone(),
+                entry,
+                session.has_encrypted,
+                session.cached_inner_tar.clone(),
+                session.verified_password.clone(),
+            )
+        };
+
+        let explicit_password = password.filter(|pw| !pw.is_empty());
+        let mut candidates = Vec::new();
+        if let Some(pw) = &explicit_password {
+            candidates.push(pw.clone());
+        } else {
+            if let Some(pw) = session_pw {
+                candidates.push(pw);
+            }
+            if let Ok(saved) = app_state.passwords.list() {
+                for pw in saved {
+                    if !candidates.contains(&pw) {
+                        candidates.push(pw);
+                    }
+                }
+            }
+        }
+
+        let files_dir = app_state.browse_temp.files_dir();
+        let cancel = CancelToken::new();
+        let result = browse::extract_entry_for_open(
+            &set,
+            &entry,
+            &candidates,
+            &files_dir,
+            cached_inner_tar.as_deref(),
+            &SystemDisks,
+            None,
+            &cancel,
+        );
+
+        match result {
+            Ok(opened) => {
+                let mut unlocked = !has_encrypted;
+                if let Some(used_pw) = &opened.used_password {
+                    unlocked = true;
+                    let should_save = if explicit_password.is_some() {
+                        save_for_future.unwrap_or(true)
+                    } else {
+                        true
+                    };
+                    if should_save {
+                        let _ = app_state.passwords.record_used(used_pw);
+                    }
+                    let mut sessions = app_state
+                        .browse_sessions
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    if let Some(session) = sessions.get_mut(&key) {
+                        session.verified_password = Some(used_pw.clone());
+                    }
+                }
+                let opened_path = opened.path.display().to_string();
+                app_handle
+                    .opener()
+                    .open_path(&opened_path, None::<&str>)
+                    .map_err(|e| e.to_string())?;
+                Ok(OpenEntryResponse::Opened {
+                    path: opened_path,
+                    unlocked,
+                })
+            }
+            Err(UnpackProblem::NeedsPassword | UnpackProblem::WrongPassword { .. }) => {
+                Ok(OpenEntryResponse::NeedsPassword {
+                    wrong_attempt: explicit_password.is_some(),
+                })
+            }
+            Err(problem) => Err(problem.to_string()),
+        }
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+fn extract_archive_entries(
+    state: State<'_, Arc<AppState>>,
+    archive_path: String,
+    selected_paths: Vec<String>,
+    strip_prefix: Option<String>,
+    target_folder: String,
+) -> Result<JobId, String> {
+    let key = normalize_session_key(&archive_path);
+    let (set, expanded, verified_password, cached_inner_tar) = {
+        let sessions = state
+            .browse_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let session = sessions
+            .get(&key)
+            .ok_or_else(|| "This archive isn't open right now.".to_owned())?;
+        let expanded = browse::expand_selection(&session.entries, &selected_paths);
+        if expanded.entry_indices.is_empty() {
+            return Err("No extractable files or folders are selected.".to_owned());
+        }
+        (
+            session.set.clone(),
+            expanded,
+            session.verified_password.clone(),
+            session.cached_inner_tar.clone(),
+        )
+    };
+    let strip = strip_prefix.filter(|s| !s.trim().is_empty());
+    let dest = PathBuf::from(target_folder);
+    let job_id = state.queue.enqueue_selected(
+        set,
+        SelectionSpec {
+            entry_indices: expanded.entry_indices,
+            entry_paths: expanded.entry_paths,
+            strip_prefix: strip,
+            expected_bytes: expanded.total_bytes,
+            expected_files: expanded.file_count,
+            cached_inner_tar,
+        },
+        selected_paths.len(),
+        dest,
+        verified_password,
+    );
+    Ok(job_id)
+}
+
+#[tauri::command]
 fn open_path(app: AppHandle, path: String) -> Result<(), String> {
     app.opener()
         .open_path(path, None::<&str>)
@@ -880,6 +1280,9 @@ pub fn run() {
                     launch_mode,
                     current_settings.show_window_after_secs,
                 )),
+                browse_temp: ViewTempSession::new(),
+                browse_sessions: Mutex::new(HashMap::new()),
+                pending_browse: Mutex::new(None),
             });
             app.manage(Arc::clone(&state));
 
@@ -921,6 +1324,11 @@ pub fn run() {
             save_settings,
             get_passwords,
             save_passwords,
+            take_pending_browse,
+            inspect_dropped_paths,
+            browse_archive,
+            open_archive_entry,
+            extract_archive_entries,
             open_path,
             open_data_folder,
             open_passwords_folder,
@@ -932,6 +1340,7 @@ pub fn run() {
                 app.fuzen_clear_notifications();
                 if let Some(state) = app.try_state::<Arc<AppState>>() {
                     state.queue.shut_down();
+                    state.browse_temp.cleanup();
                 }
             }
         });

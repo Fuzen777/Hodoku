@@ -2,6 +2,7 @@
 //! OS clutter filtering, hybrid parallel unpacking for large entries, pause/cancel support,
 //! and byte + file progress reporting.
 
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::Path;
@@ -93,28 +94,26 @@ pub(super) fn list(parts: &[&Path]) -> Result<Listing, Failure> {
     Ok(listing)
 }
 
-/// Lists every entry inside a ZIP/CBZ archive, verifying `password` when any file entry is encrypted.
-pub(super) fn list_entries(
-    parts: &[&Path],
-    password: Option<&str>,
-) -> Result<Vec<ArchiveEntry>, Failure> {
+/// Lists every entry inside a ZIP/CBZ archive from the central directory without requiring a password.
+pub(crate) fn list_entries_raw(parts: &[&Path]) -> Result<(Vec<ArchiveEntry>, bool), Failure> {
     let mut archive = open(parts)?;
     let legacy_encoding = detect_archive_encoding(&mut archive)?;
     let mut entries = Vec::with_capacity(archive.len());
-    let mut first_encrypted: Option<usize> = None;
+    let mut has_encrypted = false;
 
     for index in 0..archive.len() {
         let entry = archive.by_index_raw(index).map_err(failure)?;
         let is_dir = entry.is_dir();
         let is_symlink = entry.is_symlink();
+        let encrypted = entry.encrypted();
         let zip_name = entry
             .name()
             .map(|name| name.into_owned())
             .map_err(failure)?;
         let path = resolved_entry_name(entry.name_raw(), &zip_name, legacy_encoding);
         let size = entry.size();
-        if !is_dir && !is_symlink && first_encrypted.is_none() && entry.encrypted() {
-            first_encrypted = Some(index);
+        if !is_dir && !is_symlink && encrypted {
+            has_encrypted = true;
         }
         let entry_index = u32::try_from(index)
             .map_err(|_| Failure::Unsupported("too many archive entries".to_owned()))?;
@@ -124,10 +123,26 @@ pub(super) fn list_entries(
             size,
             is_dir,
             is_symlink,
+            encrypted,
         });
     }
 
+    Ok((entries, has_encrypted))
+}
+
+/// Lists every entry inside a ZIP/CBZ archive, verifying `password` when any file entry is encrypted.
+pub(super) fn list_entries(
+    parts: &[&Path],
+    password: Option<&str>,
+) -> Result<(Vec<ArchiveEntry>, bool), Failure> {
+    let (entries, has_encrypted) = list_entries_raw(parts)?;
+    let first_encrypted = entries
+        .iter()
+        .find(|entry| !entry.is_dir && !entry.is_symlink && entry.encrypted)
+        .map(|entry| entry.index as usize);
+
     if let Some(encrypted_index) = first_encrypted {
+        let mut archive = open(parts)?;
         let mut file = match password {
             Some(pw) => archive.by_index_decrypt(encrypted_index, pw.as_bytes()),
             None => archive.by_index(encrypted_index),
@@ -141,7 +156,7 @@ pub(super) fn list_entries(
             return Err(Failure::read(&error));
         }
     }
-    Ok(entries)
+    Ok((entries, has_encrypted))
 }
 
 /// Reads a single ZIP/CBZ entry's decompressed bytes into memory, bounded at `max_bytes`.
@@ -182,8 +197,8 @@ pub(super) fn read_entry(
     Ok(out)
 }
 
-/// Streams a single ZIP/CBZ entry directly to `dest` via a temporary `.part` file.
-pub(super) fn extract_entry_to(
+/// Streams a single ZIP/CBZ entry directly to `dest` via a temporary `.hodoku-part` file.
+pub(crate) fn extract_entry_to(
     parts: &[&Path],
     entry_index: u32,
     password: Option<&str>,
@@ -201,14 +216,32 @@ pub(super) fn extract_entry_to(
             "selected entry is not a regular file".to_owned(),
         ));
     }
+    let modified = file.last_modified().and_then(|date| {
+        from_local_time(
+            date.year(),
+            u16::from(date.month()),
+            u16::from(date.day()),
+            u16::from(date.hour()),
+            u16::from(date.minute()),
+            u16::from(date.second()),
+        )
+    });
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent).map_err(|error| Failure::write(dest, &error))?;
     }
-    let part = dest.with_extension("part");
+    let mut part_name = dest
+        .file_name()
+        .map(|name| name.to_os_string())
+        .unwrap_or_default();
+    part_name.push(".hodoku-part");
+    let part = dest.with_file_name(part_name);
     let copied = (|| -> Result<u64, Failure> {
         let mut out = File::create(&part).map_err(|error| Failure::write(&part, &error))?;
         let written = io::copy(&mut file, &mut out)
             .map_err(|error| map_read_error(error, password.is_some()))?;
+        if let Some(modified) = modified {
+            let _ = out.set_modified(modified);
+        }
         out.sync_all()
             .map_err(|error| Failure::write(&part, &error))?;
         Ok(written)
@@ -226,6 +259,64 @@ pub(super) fn extract_entry_to(
             Err(error)
         }
     }
+}
+
+/// Unpacks only entries whose 0-based indices are in `selected_indices`.
+pub(super) fn unpack_selected(
+    parts: &[&Path],
+    selected_indices: &HashSet<u32>,
+    password: Option<&str>,
+    output: &mut Output,
+) -> Result<(), Failure> {
+    if selected_indices.is_empty() {
+        return Ok(());
+    }
+    let mut archive = open(parts)?;
+    let legacy_encoding = detect_archive_encoding(&mut archive)?;
+
+    for index in 0..archive.len() {
+        let Ok(entry_index) = u32::try_from(index) else {
+            break;
+        };
+        if !selected_indices.contains(&entry_index) {
+            continue;
+        }
+        if !output.wait_ready() {
+            return Err(Failure::Cancelled);
+        }
+        let entry = match password {
+            Some(pw) => archive.by_index_decrypt(index, pw.as_bytes()),
+            None => archive.by_index(index),
+        };
+        let mut entry = entry.map_err(failure)?;
+        let zip_name = entry
+            .name()
+            .map(|name| name.into_owned())
+            .map_err(failure)?;
+        let name = resolved_entry_name(entry.name_raw(), &zip_name, legacy_encoding);
+
+        if clutter::is_clutter(&name) {
+            continue;
+        }
+        if entry.is_symlink() {
+            output.leave_out(&name);
+        } else if entry.is_dir() {
+            output.directory(&name)?;
+        } else {
+            let modified = entry.last_modified().and_then(|date| {
+                from_local_time(
+                    date.year(),
+                    u16::from(date.month()),
+                    u16::from(date.day()),
+                    u16::from(date.hour()),
+                    u16::from(date.minute()),
+                    u16::from(date.second()),
+                )
+            });
+            output.file(&name, &mut entry, modified)?;
+        }
+    }
+    Ok(())
 }
 
 fn map_read_error(error: io::Error, had_password: bool) -> Failure {

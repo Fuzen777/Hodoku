@@ -125,6 +125,7 @@ mod tests {
             bytes_per_sec: 0.0,
             eta_seconds: None,
             created_ms: 0,
+            selected_count: None,
         }
     }
 

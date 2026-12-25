@@ -4,9 +4,12 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import type {
   AppInfo,
+  BrowseArchiveResponse,
   ConflictAction,
   ContextMenuStatus,
+  DroppedPathsInfo,
   EnqueueResult,
+  OpenEntryResponse,
   PasswordsPayload,
   QueueSnapshot,
   Settings,
@@ -19,7 +22,7 @@ export function isTauri(): boolean {
 }
 
 const DEFAULT_APP_INFO: AppInfo = {
-  version: "0.1.13",
+  version: "0.1.14",
   portable: false,
   dataFolder: "C:\\Users\\Demo\\AppData\\Local\\Hodoku",
   passwordsFile: "C:\\Users\\Demo\\AppData\\Local\\Hodoku\\archive-passwords.txt",
@@ -181,6 +184,58 @@ export const api = {
     }
     return invoke<PasswordsPayload>("save_passwords", { baseSnapshot, text });
   },
+  async takePendingBrowse(): Promise<string | null> {
+    if (!isTauri()) return null;
+    return invoke<string | null>("take_pending_browse");
+  },
+  async inspectDroppedPaths(paths: string[]): Promise<DroppedPathsInfo> {
+    if (!isTauri()) return { archivePaths: paths, unsupported: [] };
+    return invoke<DroppedPathsInfo>("inspect_dropped_paths", { paths });
+  },
+  async browseArchive(
+    path: string,
+    password?: string,
+    saveForFuture?: boolean,
+  ): Promise<BrowseArchiveResponse> {
+    if (!isTauri()) {
+      throw new Error("Archive browsing requires the desktop app.");
+    }
+    return invoke<BrowseArchiveResponse>("browse_archive", {
+      path,
+      password: password ?? null,
+      saveForFuture: saveForFuture ?? null,
+    });
+  },
+  async openArchiveEntry(
+    archivePath: string,
+    entryIndex: number,
+    password?: string,
+    saveForFuture?: boolean,
+  ): Promise<OpenEntryResponse> {
+    if (!isTauri()) {
+      throw new Error("Opening archive files requires the desktop app.");
+    }
+    return invoke<OpenEntryResponse>("open_archive_entry", {
+      archivePath,
+      entryIndex,
+      password: password ?? null,
+      saveForFuture: saveForFuture ?? null,
+    });
+  },
+  async extractArchiveEntries(
+    archivePath: string,
+    selectedPaths: string[],
+    stripPrefix: string | null,
+    targetFolder: string,
+  ): Promise<number> {
+    if (!isTauri()) return 0;
+    return invoke<number>("extract_archive_entries", {
+      archivePath,
+      selectedPaths,
+      stripPrefix,
+      targetFolder,
+    });
+  },
   async openPath(path: string): Promise<void> {
     if (!isTauri()) return;
     await invoke("open_path", { path });
@@ -203,11 +258,22 @@ export const api = {
     if (!selected) return [];
     return Array.isArray(selected) ? selected : [selected];
   },
-  async pickFolder(): Promise<string | null> {
+  async pickSingleArchive(): Promise<string | null> {
+    if (!isTauri()) return null;
+    const selected = await open({
+      multiple: false,
+      directory: false,
+      title: "Choose Archive",
+    });
+    if (!selected || Array.isArray(selected)) return null;
+    return selected;
+  },
+  async pickFolder(defaultPath?: string): Promise<string | null> {
     if (!isTauri()) return null;
     const selected = await open({
       multiple: false,
       directory: true,
+      defaultPath,
       title: "Choose Output Folder",
     });
     if (!selected || Array.isArray(selected)) return null;
@@ -220,6 +286,10 @@ export const api = {
   async onNav(handler: (view: string) => void): Promise<UnlistenFn> {
     if (!isTauri()) return () => {};
     return listen<string>("hodoku://nav", (event) => handler(event.payload));
+  },
+  async onBrowse(handler: (archivePath: string) => void): Promise<UnlistenFn> {
+    if (!isTauri()) return () => {};
+    return listen<string>("hodoku://browse", (event) => handler(event.payload));
   },
   async onDragDrop(
     handler: (event: { type: "enter" | "over" | "drop" | "leave"; paths?: string[] }) => void,

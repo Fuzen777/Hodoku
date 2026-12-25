@@ -429,7 +429,7 @@ impl ArchiveSet {
     }
 
     /// Contiguous leading parts starting at #1.
-    pub(super) fn leading_parts(&self) -> Vec<&Path> {
+    pub(crate) fn leading_parts(&self) -> Vec<&Path> {
         self.parts
             .iter()
             .enumerate()
@@ -495,7 +495,7 @@ impl ArchiveSet {
         }
     }
 
-    pub(super) fn part_name(&self, number: u32) -> String {
+    pub(crate) fn part_name(&self, number: u32) -> String {
         let stem = &self.stem;
         match &self.naming {
             Naming::RarParts { width } => format!("{stem}.part{number:0width$}.rar"),

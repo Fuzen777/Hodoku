@@ -44,3 +44,11 @@
 
 - Murasaki purple signature color (`#7e4a9e` Fill, `#c9a0e0` Text), matching the shared Fuzen design reference.
 - Unfolded furoshiki cloth with rising arrow icon on the shared dark rounded tile (`#111111` fill, `#404040` border), optically tuned at 16 px, 24 px, and 32 px.
+
+## Archive Browser
+
+- Double-clicking or dropping a single archive opens it directly in the **Browse** tab (multi-archive drops continue staging in **Extract**, with a **Browse Contents** button on each staged row).
+- Displays folders and files with breadcrumbs, an **Up One Level** button, natural sorting, virtual folder synthesis, recursive filtering, and encryption/symlink indicators. Lists the real inner contents of compressed tarballs (`.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz`, `.tar.zst`, …).
+- Double-clicking a file (or clicking its open icon) extracts it into a session temporary folder cleaned up automatically on exit and launches it with its default Windows app (edits are not written back to the archive).
+- Checkboxes select files or folders for **Extract Selected Here** or **Extract Selected…**, enqueuing a selective extraction job with live progress, disk-space checks, and conflict prompts while keeping the source archive intact.
+- Includes an inline **Extract All** drawer (`Smart` / `Folder` / `Here`, output folder picker, and `Delete Archive After Extracting`) and inline password prompts (`Save for Future` checked by default) for both hidden-header archives and visible-header encrypted entries.

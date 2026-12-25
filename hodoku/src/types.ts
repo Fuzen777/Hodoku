@@ -135,6 +135,7 @@ export interface JobSnapshot {
   bytesPerSec: number;
   etaSeconds: number | null;
   createdMs: number;
+  selectedCount?: number;
 }
 
 export interface StagedArchive {
@@ -158,5 +159,52 @@ export interface StageResult {
 
 export interface EnqueueResult {
   jobIds: number[];
+  unsupported: string[];
+}
+
+export interface ArchiveEntry {
+  index: number;
+  path: string;
+  size: number;
+  isDir: boolean;
+  isSymlink: boolean;
+  encrypted: boolean;
+}
+
+export interface BrowseArchiveInfo {
+  archivePath: string;
+  name: string;
+  stem: string;
+  format: string;
+  folder: string;
+  partsCount: number;
+  sizeBytes: number;
+  hasEncrypted: boolean;
+  unlocked: boolean;
+  totalFiles: number;
+  totalBytes: number;
+  entries: ArchiveEntry[];
+}
+
+export type BrowseArchiveResponse =
+  | ({ kind: "opened" } & BrowseArchiveInfo)
+  | {
+      kind: "locked";
+      archivePath: string;
+      name: string;
+      format: string;
+      folder: string;
+      partsCount: number;
+      sizeBytes: number;
+      tried: number;
+      wrongAttempt: boolean;
+    };
+
+export type OpenEntryResponse =
+  | { kind: "opened"; path: string; unlocked: boolean }
+  | { kind: "needsPassword"; wrongAttempt: boolean };
+
+export interface DroppedPathsInfo {
+  archivePaths: string[];
   unsupported: string[];
 }
