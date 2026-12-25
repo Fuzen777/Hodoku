@@ -11,6 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use args::LaunchIntent;
+use hodoku_core::context_menu::{self, ContextMenuStatus, WindowsRegistry};
 use hodoku_core::data_folder;
 use hodoku_core::passwords::{PasswordStore, parse_box_lines};
 use hodoku_core::queue::{
@@ -157,6 +158,7 @@ fn handle_intent(app: &AppHandle, state: &Arc<AppState>, intent: LaunchIntent) {
                 app.exit(0);
             }
         }
+        LaunchIntent::RemoveHandlers => {}
         LaunchIntent::Manual => {
             {
                 let mut vis = state
@@ -378,12 +380,25 @@ fn get_settings(state: State<'_, Arc<AppState>>) -> Settings {
 }
 
 #[tauri::command]
+fn context_menu_status() -> ContextMenuStatus {
+    let Ok(exe) = std::env::current_exe() else {
+        return ContextMenuStatus {
+            registered: false,
+            owned_by_this_copy: false,
+            holder_path: None,
+        };
+    };
+    context_menu::status(&WindowsRegistry, &exe)
+}
+
+#[tauri::command]
 fn save_settings(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
     backdrop: State<'_, appearance::BackdropState>,
     settings: Settings,
 ) -> Result<Settings, String> {
+    let previous = state.settings.get();
     let saved = state.settings.save(settings).map_err(|e| e.to_string())?;
     {
         let mut vis = state
@@ -391,6 +406,12 @@ fn save_settings(
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         vis.policy.set_show_after_secs(saved.show_window_after_secs);
+    }
+    if saved.context_menu != previous.context_menu {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let portable = data_folder::portable_folder().is_some();
+        context_menu::apply(&WindowsRegistry, &exe, &saved.context_menu, portable)
+            .map_err(|e| format!("couldn't update right-click menu: {e}"))?;
     }
     if let Some(window) = app.get_webview_window("main") {
         let _ = appearance::apply_theme(&window, saved.appearance.theme);
@@ -477,6 +498,12 @@ pub fn run() {
     if matches!(initial_intent, LaunchIntent::QuitForPublish { .. }) {
         return;
     }
+    if matches!(initial_intent, LaunchIntent::RemoveHandlers) {
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = context_menu::unregister(&WindowsRegistry, &exe);
+        }
+        return;
+    }
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, raw_args, _cwd| {
@@ -518,11 +545,25 @@ pub fn run() {
             }))?;
 
             let launch_mode = match &initial_intent {
-                LaunchIntent::Manual => LaunchMode::Manual,
+                LaunchIntent::Manual | LaunchIntent::RemoveHandlers => LaunchMode::Manual,
                 LaunchIntent::Stage { .. } => LaunchMode::Staged,
                 LaunchIntent::AutoExtract { .. } => LaunchMode::AutoExtract,
                 LaunchIntent::QuitForPublish { .. } => LaunchMode::Manual,
             };
+
+            if !cfg!(debug_assertions) {
+                let portable = data_folder::portable_folder().is_some();
+                if current_settings.context_menu.is_enabled(portable)
+                    && let Ok(exe) = std::env::current_exe()
+                {
+                    let _ = context_menu::apply(
+                        &WindowsRegistry,
+                        &exe,
+                        &current_settings.context_menu,
+                        portable,
+                    );
+                }
+            }
 
             let state = Arc::new(AppState {
                 data_folder: data_dir,
@@ -563,6 +604,7 @@ pub fn run() {
             submit_password,
             resolve_conflict,
             get_settings,
+            context_menu_status,
             save_settings,
             get_passwords,
             save_passwords,

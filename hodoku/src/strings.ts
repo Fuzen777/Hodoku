@@ -114,6 +114,14 @@ export const strings = {
     discard: "Discard",
     passwordsSaved: "Archive passwords saved.",
     passwordsSaveError: "Couldn't save archive passwords.",
+    contextMenuSection: "Context Menu",
+    contextMenuEnabled: "Show in Right-Click Menu",
+    contextMenuEnabledHintInstalled:
+      "Adds Hodoku actions on supported archives for the current Windows user (under Show More Options in Windows 11 Explorer and in RustyFiles).",
+    contextMenuEnabledHintPortable:
+      "Off by default for portable copies. Turn on to register this copy for the current Windows user.",
+    contextMenuOwnedElsewhere: (path: string) =>
+      `Currently registered to another copy: ${path}`,
     appearanceSection: "Appearance",
     themeLabel: "Theme",
     themeAuto: "Auto",

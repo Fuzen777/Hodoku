@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use hodoku_core::context_menu::REMOVE_HANDLERS_ARG;
 use hodoku_core::unpack::UnpackPlace;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -9,6 +10,7 @@ pub enum LaunchIntent {
     QuitForPublish {
         pid: u32,
     },
+    RemoveHandlers,
     Manual,
     Stage {
         paths: Vec<PathBuf>,
@@ -28,11 +30,15 @@ where
     S: AsRef<str>,
 {
     let items: Vec<String> = args.into_iter().map(|s| s.as_ref().to_owned()).collect();
-    if let Some(first) = items.first()
-        && let Some(pid_text) = first.strip_prefix("--quit-for-publish=")
-        && let Ok(pid) = pid_text.parse::<u32>()
-    {
-        return LaunchIntent::QuitForPublish { pid };
+    if let Some(first) = items.first() {
+        if let Some(pid_text) = first.strip_prefix("--quit-for-publish=")
+            && let Ok(pid) = pid_text.parse::<u32>()
+        {
+            return LaunchIntent::QuitForPublish { pid };
+        }
+        if first == REMOVE_HANDLERS_ARG {
+            return LaunchIntent::RemoveHandlers;
+        }
     }
 
     let mut auto_extract = false;
@@ -108,6 +114,10 @@ mod tests {
         assert_eq!(
             parse_args(["--quit-for-publish=4242"]),
             LaunchIntent::QuitForPublish { pid: 4242 }
+        );
+        assert_eq!(
+            parse_args(["--remove-handlers"]),
+            LaunchIntent::RemoveHandlers
         );
         assert_eq!(
             parse_args([r"D:\Archives\Album.zip"]),

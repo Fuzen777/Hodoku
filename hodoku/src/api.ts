@@ -5,6 +5,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import type {
   AppInfo,
   ConflictAction,
+  ContextMenuStatus,
   EnqueueResult,
   PasswordsPayload,
   QueueSnapshot,
@@ -18,7 +19,7 @@ export function isTauri(): boolean {
 }
 
 const DEFAULT_APP_INFO: AppInfo = {
-  version: "0.1.4",
+  version: "0.1.5",
   portable: false,
   dataFolder: "C:\\Users\\Demo\\AppData\\Local\\Hodoku",
   passwordsFile: "C:\\Users\\Demo\\AppData\\Local\\Hodoku\\archive-passwords.txt",
@@ -29,9 +30,27 @@ const DEFAULT_SETTINGS: Settings = {
   defaultPlace: "smart",
   defaultDelete: false,
   showWindowAfterSecs: 3,
+  contextMenu: {
+    enabled: null,
+    useSubmenu: true,
+    entries: [
+      { action: "smartKeep", enabled: true },
+      { action: "folderKeep", enabled: true },
+      { action: "hereKeep", enabled: true },
+      { action: "smartDelete", enabled: true },
+      { action: "folderDelete", enabled: true },
+      { action: "hereDelete", enabled: true },
+    ],
+  },
   appearance: { theme: "auto", backdrop: "off" },
   whatsNew: { autoOpen: true },
   lastRunVersion: null,
+};
+
+const DEFAULT_CONTEXT_MENU_STATUS: ContextMenuStatus = {
+  registered: false,
+  ownedByThisCopy: false,
+  holderPath: null,
 };
 
 const EMPTY_QUEUE: QueueSnapshot = { staged: [], jobs: [] };
@@ -134,6 +153,10 @@ export const api = {
   async getSettings(): Promise<Settings> {
     if (!isTauri()) return DEFAULT_SETTINGS;
     return invoke<Settings>("get_settings");
+  },
+  async contextMenuStatus(): Promise<ContextMenuStatus> {
+    if (!isTauri()) return DEFAULT_CONTEXT_MENU_STATUS;
+    return invoke<ContextMenuStatus>("context_menu_status");
   },
   async saveSettings(settings: Settings): Promise<Settings> {
     if (!isTauri()) return settings;

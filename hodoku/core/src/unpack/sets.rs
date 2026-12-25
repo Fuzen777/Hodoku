@@ -147,6 +147,23 @@ pub fn supported_extensions() -> &'static [&'static str] {
     SUPPORTED_EXTENSIONS
 }
 
+/// Returns single-dot file extensions for Windows `SystemFileAssociations` context-menu registration,
+/// including first-volume split archive extensions (`.001`, `.r00`, `.z01`).
+pub fn context_menu_extensions() -> Vec<&'static str> {
+    let mut exts: Vec<&'static str> = SUPPORTED_EXTENSIONS
+        .iter()
+        .copied()
+        .filter(|ext| ext.matches('.').count() == 1)
+        .collect();
+    for split_ext in [".001", ".r00", ".z01"] {
+        if !exts.contains(&split_ext) {
+            exts.push(split_ext);
+        }
+    }
+    exts.sort_unstable();
+    exts
+}
+
 /// Returns `true` when `path` has a supported archive filename (including split parts).
 /// Refuses executables, documents, and container files such as `.exe`, `.docx`, `.epub`, `.jar`.
 pub fn is_supported_archive_path(path: &Path) -> bool {

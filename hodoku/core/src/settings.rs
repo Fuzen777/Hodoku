@@ -56,6 +56,133 @@ impl Default for WhatsNewSettings {
     }
 }
 
+/// Supported right-click context-menu extraction actions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ContextMenuAction {
+    SmartKeep,
+    SmartDelete,
+    FolderKeep,
+    FolderDelete,
+    HereKeep,
+    HereDelete,
+}
+
+impl ContextMenuAction {
+    pub const ALL: [Self; 6] = [
+        Self::SmartKeep,
+        Self::FolderKeep,
+        Self::HereKeep,
+        Self::SmartDelete,
+        Self::FolderDelete,
+        Self::HereDelete,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::SmartKeep => "smart_keep",
+            Self::FolderKeep => "folder_keep",
+            Self::HereKeep => "here_keep",
+            Self::SmartDelete => "smart_delete",
+            Self::FolderDelete => "folder_delete",
+            Self::HereDelete => "here_delete",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::SmartKeep => "Extract Smart",
+            Self::FolderKeep => "Extract to Folder",
+            Self::HereKeep => "Extract Here",
+            Self::SmartDelete => "Extract Smart & Delete",
+            Self::FolderDelete => "Extract to Folder & Delete",
+            Self::HereDelete => "Extract Here & Delete",
+        }
+    }
+
+    pub fn place_arg(self) -> &'static str {
+        match self {
+            Self::SmartKeep | Self::SmartDelete => "smart",
+            Self::FolderKeep | Self::FolderDelete => "folder",
+            Self::HereKeep | Self::HereDelete => "here",
+        }
+    }
+
+    pub fn delete_after(self) -> bool {
+        matches!(
+            self,
+            Self::SmartDelete | Self::FolderDelete | Self::HereDelete
+        )
+    }
+}
+
+/// One ordered entry in the context-menu configuration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextMenuEntry {
+    pub action: ContextMenuAction,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Explorer / file-manager right-click context-menu configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ContextMenuSettings {
+    /// `None` follows install mode: enabled for installed copies, disabled for portable copies.
+    pub enabled: Option<bool>,
+    /// `true` nests entries inside a `Hodoku` submenu; `false` places them directly in the menu.
+    pub use_submenu: bool,
+    pub entries: Vec<ContextMenuEntry>,
+}
+
+impl Default for ContextMenuSettings {
+    fn default() -> Self {
+        Self {
+            enabled: None,
+            use_submenu: true,
+            entries: ContextMenuAction::ALL
+                .into_iter()
+                .map(|action| ContextMenuEntry {
+                    action,
+                    enabled: true,
+                })
+                .collect(),
+        }
+    }
+}
+
+impl ContextMenuSettings {
+    pub fn is_enabled(&self, portable: bool) -> bool {
+        self.enabled.unwrap_or(!portable)
+    }
+
+    pub fn normalized(mut self) -> Self {
+        let mut seen = Vec::with_capacity(ContextMenuAction::ALL.len());
+        let mut out = Vec::with_capacity(ContextMenuAction::ALL.len());
+        for entry in self.entries {
+            if !seen.contains(&entry.action) {
+                seen.push(entry.action);
+                out.push(entry);
+            }
+        }
+        for action in ContextMenuAction::ALL {
+            if !seen.contains(&action) {
+                out.push(ContextMenuEntry {
+                    action,
+                    enabled: true,
+                });
+            }
+        }
+        self.entries = out;
+        self
+    }
+}
+
 /// Complete settings schema saved in `settings.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -63,6 +190,7 @@ pub struct Settings {
     pub default_place: UnpackPlace,
     pub default_delete: bool,
     pub show_window_after_secs: f64,
+    pub context_menu: ContextMenuSettings,
     pub appearance: AppearanceSettings,
     pub whats_new: WhatsNewSettings,
     pub last_run_version: Option<String>,
@@ -74,6 +202,7 @@ impl Default for Settings {
             default_place: UnpackPlace::Smart,
             default_delete: false,
             show_window_after_secs: DEFAULT_SHOW_WINDOW_AFTER_SECS,
+            context_menu: ContextMenuSettings::default(),
             appearance: AppearanceSettings::default(),
             whats_new: WhatsNewSettings::default(),
             last_run_version: None,
@@ -91,6 +220,7 @@ impl Settings {
                 .show_window_after_secs
                 .clamp(0.0, MAX_SHOW_WINDOW_AFTER_SECS);
         }
+        self.context_menu = self.context_menu.normalized();
         self
     }
 }
@@ -218,5 +348,51 @@ mod tests {
 
         let reloaded = SettingsStore::open(path).unwrap().get();
         assert_eq!(reloaded, updated);
+    }
+
+    #[test]
+    fn context_menu_defaults_enabled_resolution_and_normalization() {
+        let def = ContextMenuSettings::default();
+        assert_eq!(def.enabled, None);
+        assert!(def.is_enabled(false));
+        assert!(!def.is_enabled(true));
+        assert!(def.use_submenu);
+        assert_eq!(def.entries.len(), 6);
+        assert!(def.entries.iter().all(|e| e.enabled));
+
+        let custom = ContextMenuSettings {
+            enabled: Some(true),
+            use_submenu: false,
+            entries: vec![
+                ContextMenuEntry {
+                    action: ContextMenuAction::HereDelete,
+                    enabled: false,
+                },
+                ContextMenuEntry {
+                    action: ContextMenuAction::HereDelete,
+                    enabled: true,
+                },
+            ],
+        }
+        .normalized();
+        assert!(custom.is_enabled(true));
+        assert_eq!(custom.entries.len(), 6);
+        assert_eq!(custom.entries[0].action, ContextMenuAction::HereDelete);
+        assert!(!custom.entries[0].enabled);
+        assert!(custom.entries[1..].iter().all(|e| e.enabled));
+
+        let all_off = ContextMenuSettings {
+            enabled: Some(true),
+            use_submenu: true,
+            entries: ContextMenuAction::ALL
+                .into_iter()
+                .map(|action| ContextMenuEntry {
+                    action,
+                    enabled: false,
+                })
+                .collect(),
+        }
+        .normalized();
+        assert!(all_off.entries.iter().all(|e| !e.enabled));
     }
 }

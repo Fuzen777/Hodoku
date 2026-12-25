@@ -12,7 +12,15 @@ import { ToastProvider } from "./components/ToastStack";
 import { useToast } from "./components/toast";
 import { strings } from "./strings";
 import { applyBackdrop, applyTheme } from "./theme";
-import type { AppInfo, ConflictAction, QueueSnapshot, Settings, Theme, UnpackPlace } from "./types";
+import type {
+  AppInfo,
+  ConflictAction,
+  ContextMenuStatus,
+  QueueSnapshot,
+  Settings,
+  Theme,
+  UnpackPlace,
+} from "./types";
 
 type ActiveView = "extract" | "settings";
 
@@ -20,9 +28,27 @@ const DEFAULT_SETTINGS: Settings = {
   defaultPlace: "smart",
   defaultDelete: false,
   showWindowAfterSecs: 3,
+  contextMenu: {
+    enabled: null,
+    useSubmenu: true,
+    entries: [
+      { action: "smartKeep", enabled: true },
+      { action: "folderKeep", enabled: true },
+      { action: "hereKeep", enabled: true },
+      { action: "smartDelete", enabled: true },
+      { action: "folderDelete", enabled: true },
+      { action: "hereDelete", enabled: true },
+    ],
+  },
   appearance: { theme: "auto", backdrop: "off" },
   whatsNew: { autoOpen: true },
   lastRunVersion: null,
+};
+
+const EMPTY_CONTEXT_MENU_STATUS: ContextMenuStatus = {
+  registered: false,
+  ownedByThisCopy: false,
+  holderPath: null,
 };
 
 function HodokuApp() {
@@ -30,6 +56,8 @@ function HodokuApp() {
   const [view, setView] = useState<ActiveView>("extract");
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [contextMenuStatus, setContextMenuStatus] =
+    useState<ContextMenuStatus>(EMPTY_CONTEXT_MENU_STATUS);
   const [passwordsBase, setPasswordsBase] = useState<string[]>([]);
   const [passwordsPath, setPasswordsPath] = useState("");
   const [queue, setQueue] = useState<QueueSnapshot>({ staged: [], jobs: [] });
@@ -78,15 +106,17 @@ function HodokuApp() {
   useEffect(() => {
     let mounted = true;
     const init = async () => {
-      const [info, loadedSettings, loadedPasswords, snapshot] = await Promise.all([
+      const [info, loadedSettings, loadedPasswords, snapshot, menuStatus] = await Promise.all([
         api.appInfo(),
         api.getSettings(),
         api.getPasswords(),
         api.queueSnapshot(),
+        api.contextMenuStatus(),
       ]);
       if (!mounted) return;
       setAppInfo(info);
       setSettings(loadedSettings);
+      setContextMenuStatus(menuStatus);
       applyTheme(loadedSettings.appearance.theme);
       applyBackdrop(loadedSettings.appearance.backdrop);
       setPasswordsBase(loadedPasswords.passwords);
@@ -140,6 +170,9 @@ function HodokuApp() {
     try {
       const saved = await api.saveSettings(next);
       setSettings(saved);
+      if (saved.contextMenu !== previous.contextMenu) {
+        setContextMenuStatus(await api.contextMenuStatus());
+      }
     } catch {
       setSettings(previous);
       applyTheme(previous.appearance.theme);
@@ -278,6 +311,7 @@ function HodokuApp() {
             <SettingsView
               appInfo={appInfo}
               settings={settings}
+              contextMenuStatus={contextMenuStatus}
               passwordsBase={passwordsBase}
               passwordsPath={passwordsPath}
               onSaveSettings={handleSaveSettings}
@@ -390,7 +424,7 @@ function HodokuApp() {
         mode="history"
         appName={strings.appName}
         appIcon={<img src="/favicon.svg" alt="" className="size-10 rounded-[8px]" />}
-        currentVersion={appInfo?.version ?? "0.1.3"}
+        currentVersion={appInfo?.version ?? "0.1.5"}
         releases={[]}
         onClose={() => setWhatsNewOpen(false)}
       />

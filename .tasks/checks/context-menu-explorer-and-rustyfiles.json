@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "context-menu-explorer-and-rustyfiles",
+  "title": "Context Menu Explorer and RustyFiles",
+  "steps": "1. Launch the installed (or portable with the Settings switch turned on) build of Hodoku once.\n2. In Windows 11 Explorer, right-click a `.zip`, `.7z`, or `.rar` file → **Show More Options** → open the **Hodoku** submenu.\n3. Confirm all 6 entries appear in order (`Extract Smart`, `Extract to Folder`, `Extract Here`, `Extract Smart & Delete`, `Extract to Folder & Delete`, `Extract Here & Delete`).\n4. Repeat in **RustyFiles** (right-click an archive and check the **Hodoku** submenu).\n5. Multi-select two archives (or two parts of a split archive such as `.part1.rar` and `.part2.rar`) and trigger **Extract Smart** — verify they gather into one queue (and split parts create only one job).\n6. Turn off **Show in Right-Click Menu** in Settings (or uninstall) and verify Hodoku's menu disappears while unrelated extensions remain intact.",
+  "expected": "A `Hodoku` submenu appears with all six entries (Extract Smart, Extract to Folder, Extract Here, and `& Delete` variants) on supported archives in both Windows 11 Explorer (under Show More Options) and RustyFiles. Multi-selecting archives or split parts enqueues one job per archive set. Toggling the Settings switch off or uninstalling removes only this copy's menu entries.",
+  "tasks": [
+    "HODO-004"
+  ],
+  "runs": [
+    {
+      "id": "1c8969ad-a7b3-49c4-b353-c2d01816aafa",
+      "result": "partial",
+      "evidence": "Automated checks passed at v0.1.5: 4 FakeRegistry unit tests (6-entry submenu across single-dot + split extensions, direct mode & no stale keys, all-entries-off removal, ownership-safe unregister preserving other copies and unrelated verbs), split-archive queue dedup unit test, settings normalization test, and args `--remove-handlers` test. Verified RustyFiles config has `program_commands = \"both\"` and `shell_submenu = true`. Live right-click visual testing in Explorer and RustyFiles left for Fuzen.",
+      "author": "Antigravity",
+      "author_type": "agent",
+      "ran_at": "2026-12-25T04:06:24Z"
+    }
+  ],
+  "created_at": "2026-12-25T04:06:24Z",
+  "updated_at": "2026-12-25T04:06:24Z"
+}

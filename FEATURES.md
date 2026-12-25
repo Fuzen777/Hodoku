@@ -30,6 +30,14 @@
 - Settings view for extraction defaults, multiline shared passwords box (preserving concurrent saves), appearance, data folder shortcut, and What's New row.
 - Supports NSIS installer and portable mode (`.portable.txt` marker), plus `Scripts/Hodoku - Build-Portable.cmd` publishing to `D:\Apps\Fuzen\Hodoku`.
 
+## Explorer and File Manager Context Menu
+
+- Registers a per-user `Hodoku` submenu under `HKCU\Software\Classes\SystemFileAssociations` on supported archive extensions and first-volume split extensions (`.001`, `.r00`, `.z01`), with no administrator rights required.
+- Ships six entries: `Extract Smart`, `Extract to Folder`, `Extract Here`, and `& Delete` (moves archive to the Recycle Bin) variants for each.
+- Merges multi-selected archives and split-archive parts into one queue across single-instance launches.
+- Defaults ON for installed copies and OFF for portable copies, with a Settings switch and ownership-safe cleanup on toggle-off or uninstall (`--remove-handlers`).
+- Verified compatible with Windows 11 Explorer (under Show More Options) and RustyFiles (`program_commands = "both"`, `shell_submenu = true`).
+
 ## Branding and App Icon
 
 - Murasaki purple signature color (`#7e4a9e` Fill, `#c9a0e0` Text), matching the shared Fuzen design reference.

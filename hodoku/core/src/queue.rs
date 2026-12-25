@@ -466,14 +466,34 @@ impl ExtractionQueue {
             if inner.shutting_down {
                 return job_ids;
             }
+            let now = now_ms();
             for set in sets {
-                let id = self.next_id.fetch_add(1, Ordering::Relaxed);
                 let first_path = set.first().map(Path::to_path_buf).unwrap_or_else(|| {
                     set.parts()
                         .next()
                         .map(Path::to_path_buf)
                         .unwrap_or_else(|| set.folder().join(set.name()))
                 });
+                let norm_archive = normalize_path_key(&first_path.display().to_string());
+                let norm_target = target_folder
+                    .as_ref()
+                    .map(|p| normalize_path_key(&p.display().to_string()));
+                if let Some(existing) = inner.jobs.iter().find(|job| {
+                    normalize_path_key(&job.snapshot.archive_path) == norm_archive
+                        && job.place == place
+                        && job.delete_after == delete_after
+                        && job
+                            .target_folder
+                            .as_ref()
+                            .map(|p| normalize_path_key(&p.display().to_string()))
+                            == norm_target
+                        && (!job.snapshot.status.is_terminal()
+                            || now.saturating_sub(job.snapshot.created_ms) <= 3_000)
+                }) {
+                    job_ids.push(existing.snapshot.id);
+                    continue;
+                }
+                let id = self.next_id.fetch_add(1, Ordering::Relaxed);
                 let dest = target_folder.as_deref().unwrap_or_else(|| set.folder());
                 let drive = room::drive_name(dest);
                 let snapshot = JobSnapshot {
@@ -490,7 +510,7 @@ impl ExtractionQueue {
                     progress: Progress::default(),
                     bytes_per_sec: 0.0,
                     eta_seconds: None,
-                    created_ms: now_ms(),
+                    created_ms: now,
                 };
                 inner.jobs.push(JobEntry {
                     set,
@@ -1060,6 +1080,13 @@ fn now_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
+fn normalize_path_key(raw: &str) -> String {
+    raw.strip_prefix(r"\\?\")
+        .unwrap_or(raw)
+        .replace('/', r"\")
+        .to_lowercase()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1186,5 +1213,28 @@ mod tests {
                 .any(|j| j.id == id && matches!(j.status, JobStatus::Done { .. }))
         });
         assert!(dir.path().join("a (2).txt").exists());
+    }
+
+    #[test]
+    fn duplicate_split_archive_launches_merge_into_one_job() {
+        let dir = tempfile::tempdir().unwrap();
+        let part1 = dir.path().join("Split.part1.rar");
+        let part2 = dir.path().join("Split.part2.rar");
+        fs::write(&part1, b"not a real rar 1").unwrap();
+        fs::write(&part2, b"not a real rar 2").unwrap();
+
+        let queue = ExtractionQueue::new(
+            PasswordStore::at(dir.path().join("pw.txt")),
+            Arc::new(Roomy),
+            None,
+            Arc::new(|_| {}),
+        );
+
+        let first = queue.enqueue_paths(&[part1], UnpackPlace::Smart, false, None);
+        let second = queue.enqueue_paths(&[part2], UnpackPlace::Smart, false, None);
+
+        assert_eq!(first.job_ids.len(), 1);
+        assert_eq!(second.job_ids, first.job_ids);
+        assert_eq!(queue.snapshot().jobs.len(), 1);
     }
 }

@@ -22,7 +22,8 @@ use serde::{Deserialize, Serialize};
 
 pub use self::files::{free_folder_name, free_name, recycle, shell_path, temp_work_folder_in};
 pub use self::sets::{
-    ArchiveSet, Completeness, Format, is_supported_archive_path, sets_among, supported_extensions,
+    ArchiveSet, Completeness, Format, context_menu_extensions, is_supported_archive_path,
+    sets_among, supported_extensions,
 };
 
 use crate::cancel::CancelToken;

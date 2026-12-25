@@ -2,7 +2,14 @@ import { useState } from "react";
 import { FolderOpen } from "lucide-react";
 import { WhatsNewAboutRow } from "@fuzen/ui/react";
 import { strings } from "../strings";
-import type { AppInfo, Settings, Theme, UnpackPlace, WindowBackdrop } from "../types";
+import type {
+  AppInfo,
+  ContextMenuStatus,
+  Settings,
+  Theme,
+  UnpackPlace,
+  WindowBackdrop,
+} from "../types";
 import { Button } from "./Button";
 import { NumberStepper } from "./NumberStepper";
 import { SegmentedControl } from "./SegmentedControl";
@@ -10,6 +17,7 @@ import { SegmentedControl } from "./SegmentedControl";
 export interface SettingsViewProps {
   appInfo: AppInfo;
   settings: Settings;
+  contextMenuStatus: ContextMenuStatus;
   passwordsBase: string[];
   passwordsPath: string;
   onSaveSettings: (next: Settings) => Promise<void>;
@@ -34,6 +42,7 @@ const THEME_OPTIONS = [
 export function SettingsView({
   appInfo,
   settings,
+  contextMenuStatus,
   passwordsBase,
   passwordsPath,
   onSaveSettings,
@@ -135,6 +144,42 @@ export function SettingsView({
             onChange={(showWindowAfterSecs) => update({ showWindowAfterSecs })}
           />
         </div>
+      </section>
+
+      <section className="rounded-[12px] border border-line bg-surface p-4 flex flex-col gap-3">
+        <h2 className="text-sm font-semibold text-fg">{strings.settings.contextMenuSection}</h2>
+
+        <label className="flex items-start justify-between gap-4 cursor-pointer select-none">
+          <span className="flex flex-col">
+            <span className="text-sm text-fg">{strings.settings.contextMenuEnabled}</span>
+            <span className="text-xs text-fg-muted">
+              {appInfo.portable
+                ? strings.settings.contextMenuEnabledHintPortable
+                : strings.settings.contextMenuEnabledHintInstalled}
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            checked={settings.contextMenu.enabled ?? !appInfo.portable}
+            onChange={(event) =>
+              update({
+                contextMenu: {
+                  ...settings.contextMenu,
+                  enabled: event.target.checked,
+                },
+              })
+            }
+            className="mt-1 size-4 accent-[var(--color-accent-fill)] cursor-pointer"
+          />
+        </label>
+
+        {contextMenuStatus.registered &&
+          !contextMenuStatus.ownedByThisCopy &&
+          contextMenuStatus.holderPath && (
+            <p className="rounded-[8px] border border-line bg-control px-3 py-2 text-xs text-warning font-mono break-all">
+              {strings.settings.contextMenuOwnedElsewhere(contextMenuStatus.holderPath)}
+            </p>
+          )}
       </section>
 
       <section className="rounded-[12px] border border-line bg-surface p-4 flex flex-col gap-3">

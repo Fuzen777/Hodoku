@@ -17,10 +17,36 @@ export interface AppInfo {
   backdropSupport: BackdropSupport;
 }
 
+export type ContextMenuAction =
+  | "smartKeep"
+  | "smartDelete"
+  | "folderKeep"
+  | "folderDelete"
+  | "hereKeep"
+  | "hereDelete";
+
+export interface ContextMenuEntry {
+  action: ContextMenuAction;
+  enabled: boolean;
+}
+
+export interface ContextMenuSettings {
+  enabled: boolean | null;
+  useSubmenu: boolean;
+  entries: ContextMenuEntry[];
+}
+
+export interface ContextMenuStatus {
+  registered: boolean;
+  ownedByThisCopy: boolean;
+  holderPath: string | null;
+}
+
 export interface Settings {
   defaultPlace: UnpackPlace;
   defaultDelete: boolean;
   showWindowAfterSecs: number;
+  contextMenu: ContextMenuSettings;
   appearance: {
     theme: Theme;
     backdrop: WindowBackdrop;
