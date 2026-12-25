@@ -23,6 +23,32 @@ pub enum LaunchIntent {
     },
 }
 
+/// Buffers secondary single-instance launches that arrive before `AppState` finishes initializing.
+#[derive(Debug, Default)]
+pub struct StartupIntentBuffer {
+    ready: bool,
+    pending: Vec<LaunchIntent>,
+}
+
+impl StartupIntentBuffer {
+    /// Buffers `intent` until `mark_ready_and_drain()` is called; afterwards returns `Some(intent)`
+    /// for immediate dispatch.
+    pub fn push_or_dispatch(&mut self, intent: LaunchIntent) -> Option<LaunchIntent> {
+        if self.ready {
+            Some(intent)
+        } else {
+            self.pending.push(intent);
+            None
+        }
+    }
+
+    /// Marks the app ready for direct dispatch and returns all buffered intents in arrival order.
+    pub fn mark_ready_and_drain(&mut self) -> Vec<LaunchIntent> {
+        self.ready = true;
+        std::mem::take(&mut self.pending)
+    }
+}
+
 /// Parses raw process arguments (excluding argv[0]).
 pub fn parse_args<I, S>(args: I) -> LaunchIntent
 where
@@ -142,5 +168,31 @@ mod tests {
                 output: Some(PathBuf::from(r"D:\Out")),
             }
         );
+    }
+
+    #[test]
+    fn startup_buffer_queues_early_intents_until_ready() {
+        let mut buffer = StartupIntentBuffer::default();
+        let first = LaunchIntent::AutoExtract {
+            paths: vec![PathBuf::from(r"D:\Archives\First.zip")],
+            place: Some(UnpackPlace::Smart),
+            delete_after: Some(false),
+            output: None,
+        };
+        let second = LaunchIntent::AutoExtract {
+            paths: vec![PathBuf::from(r"D:\Archives\Second.zip")],
+            place: Some(UnpackPlace::Smart),
+            delete_after: Some(false),
+            output: None,
+        };
+        let third = LaunchIntent::Stage {
+            paths: vec![PathBuf::from(r"D:\Archives\Third.zip")],
+        };
+
+        assert_eq!(buffer.push_or_dispatch(first.clone()), None);
+        assert_eq!(buffer.push_or_dispatch(second.clone()), None);
+        assert_eq!(buffer.mark_ready_and_drain(), vec![first, second]);
+        assert!(buffer.mark_ready_and_drain().is_empty());
+        assert_eq!(buffer.push_or_dispatch(third.clone()), Some(third));
     }
 }

@@ -19,6 +19,9 @@ pub const ESTIMATE_AFTER_SECS: f64 = 1.0;
 pub const MIN_VISIBLE_AFTER_SHOW_SECS: f64 = 1.0;
 /// Remaining-time threshold considered "almost done" when `elapsed >= show_after_secs`.
 pub const ALMOST_DONE_REMAINING_SECS: f64 = 0.3;
+/// Grace period after the last cold `AutoExtract` enqueue before auto-closing a hidden window,
+/// giving concurrent multi-archive shell launches time to forward their arguments.
+pub const COLD_BURST_GRACE_SECS: f64 = 0.6;
 
 /// How the current Hodoku session was started.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,6 +65,7 @@ pub struct WindowVisibilityPolicy {
     launch_mode: LaunchMode,
     show_after_secs: f64,
     started_at: Instant,
+    last_enqueue_at: Instant,
     shown_at: Option<Instant>,
 }
 
@@ -75,8 +79,14 @@ impl WindowVisibilityPolicy {
                 3.0
             },
             started_at,
+            last_enqueue_at: started_at,
             shown_at: None,
         }
+    }
+
+    /// Records a new archive arrival so hidden cold launches wait for sibling shell invocations.
+    pub fn note_enqueue(&mut self, now: Instant) {
+        self.last_enqueue_at = now;
     }
 
     pub fn launch_mode(&self) -> LaunchMode {
@@ -131,7 +141,17 @@ impl WindowVisibilityPolicy {
 
         if input.all_finished && input.all_succeeded_without_skips {
             return match self.shown_at {
-                None => VisibilityAction::AutoClose,
+                None => {
+                    let since_enqueue = input
+                        .now
+                        .saturating_duration_since(self.last_enqueue_at)
+                        .as_secs_f64();
+                    if since_enqueue >= COLD_BURST_GRACE_SECS {
+                        VisibilityAction::AutoClose
+                    } else {
+                        VisibilityAction::StayHidden
+                    }
+                }
                 Some(shown_at) => {
                     let visible_for = input.now.saturating_duration_since(shown_at).as_secs_f64();
                     if visible_for >= MIN_VISIBLE_AFTER_SHOW_SECS {
@@ -375,6 +395,25 @@ mod tests {
 
         done.now = t0 + elapsed_duration(2.1);
         // Visible for 1.1 s -> auto-close.
+        assert_eq!(policy.evaluate(&done), VisibilityAction::AutoClose);
+    }
+
+    #[test]
+    fn cold_burst_grace_waits_for_late_sibling_launches() {
+        let t0 = Instant::now();
+        let mut policy = WindowVisibilityPolicy::new(LaunchMode::AutoExtract, 3.0, t0);
+
+        let mut done = input(t0, 0.15, (100, 100), (1, 1));
+        done.all_finished = true;
+        done.all_succeeded_without_skips = true;
+        assert_eq!(policy.evaluate(&done), VisibilityAction::StayHidden);
+
+        // Second archive arrives at 0.4 s, pushing grace window forward to 1.0 s.
+        policy.note_enqueue(t0 + elapsed_duration(0.4));
+        done.now = t0 + elapsed_duration(0.8);
+        assert_eq!(policy.evaluate(&done), VisibilityAction::StayHidden);
+
+        done.now = t0 + elapsed_duration(1.05);
         assert_eq!(policy.evaluate(&done), VisibilityAction::AutoClose);
     }
 }

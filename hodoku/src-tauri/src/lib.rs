@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use args::LaunchIntent;
+use args::{LaunchIntent, StartupIntentBuffer};
 use hodoku_core::context_menu::{self, ContextMenuStatus, WindowsRegistry};
 use hodoku_core::data_folder;
 use hodoku_core::passwords::{PasswordStore, parse_box_lines};
@@ -310,6 +310,13 @@ fn handle_intent(app: &AppHandle, state: &Arc<AppState>, intent: LaunchIntent) {
             delete_after,
             output,
         } => {
+            {
+                let mut vis = state
+                    .visibility
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                vis.policy.note_enqueue(Instant::now());
+            }
             let place = place.unwrap_or(settings.default_place);
             let delete_after = delete_after.unwrap_or(settings.default_delete);
             state
@@ -619,13 +626,25 @@ pub fn run() {
         return;
     }
 
+    let startup_intents = Arc::new(Mutex::new(StartupIntentBuffer::default()));
+    let startup_intents_cb = Arc::clone(&startup_intents);
+    let startup_intents_setup = Arc::clone(&startup_intents);
+
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, raw_args, _cwd| {
-            let intent = args::parse_args(raw_args.into_iter().skip(1));
-            if let Some(state) = app.try_state::<Arc<AppState>>() {
-                handle_intent(app, &state, intent);
-            }
-        }))
+        .plugin(tauri_plugin_single_instance::init(
+            move |app, raw_args, _cwd| {
+                let intent = args::parse_args(raw_args.into_iter().skip(1));
+                let immediate = startup_intents_cb
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push_or_dispatch(intent);
+                if let Some(intent) = immediate
+                    && let Some(state) = app.try_state::<Arc<AppState>>()
+                {
+                    handle_intent(app, &state, intent);
+                }
+            },
+        ))
         .plugin(
             tauri_plugin_window_state::Builder::new()
                 .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
@@ -696,8 +715,15 @@ pub fn run() {
             });
             app.manage(Arc::clone(&state));
 
-            // Kick off initial work before the UI finishes painting!
+            // Kick off initial work and drain any concurrent cold-launch intents that arrived early.
             handle_intent(app.handle(), &state, initial_intent.clone());
+            let buffered_intents = startup_intents_setup
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .mark_ready_and_drain();
+            for buffered in buffered_intents {
+                handle_intent(app.handle(), &state, buffered);
+            }
             start_visibility_monitor(app.handle().clone());
 
             Ok(())

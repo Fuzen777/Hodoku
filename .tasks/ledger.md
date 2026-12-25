@@ -18,3 +18,7 @@
 - **HODO-017** - **Readable What's New Modal** - Uses an opaque theme-matched background in What's New so text stays crisp over Mica and Acrylic backdrops.
 - **HODO-013** - **Archive Passwords Pill List** - Replaced the Settings password box with compact drag-and-drop pills featuring autosave, middle-click or hover delete, and double-click editing.
 - **HODO-011** - **Faster Large ZIP Extraction** - Unpacks large files inside ZIP archives in parallel while keeping small files sequential.
+
+### Fixed
+
+- **HODO-018** - **Multi-Archive Right-Click Fix** - Queues all selected archives reliably when launching Hodoku from a closed state.
