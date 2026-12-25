@@ -446,7 +446,7 @@ function HodokuApp() {
         mode="history"
         appName={strings.appName}
         appIcon={<img src="/favicon.svg" alt="" className="size-10 rounded-[8px]" />}
-        currentVersion={appInfo?.version ?? "0.1.11"}
+        currentVersion={appInfo?.version ?? "0.1.12"}
         releases={[]}
         onClose={() => setWhatsNewOpen(false)}
       />

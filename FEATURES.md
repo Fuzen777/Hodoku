@@ -34,7 +34,7 @@
 ## Explorer and File Manager Context Menu
 
 - Registers a per-user `Hodoku` submenu under `HKCU\Software\Classes\SystemFileAssociations` on supported archive extensions and first-volume split extensions (`.001`, `.r00`, `.z01`), with no administrator rights required.
-- Ships six entries: `Extract Smart`, `Extract to Folder`, `Extract Here`, and `& Delete` (moves archive to the Recycle Bin) variants for each.
+- Ships six entries: `Extract Smart`, `Extract to Folder`, `Extract Here`, and `& Delete` variants (escaped for Windows menus, separated by a divider, and marked with a red-dot Hodoku badge icon; moves the archive to the Recycle Bin).
 - Merges multi-selected archives and split-archive parts into one queue across single-instance launches.
 - Defaults ON for installed copies and OFF for portable copies, with a Settings switch and ownership-safe cleanup on toggle-off or uninstall (`--remove-handlers`).
 - Verified compatible with Windows 11 Explorer (under Show More Options) and RustyFiles (`program_commands = "both"`, `shell_submenu = true`).

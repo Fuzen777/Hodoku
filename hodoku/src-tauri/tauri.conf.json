@@ -43,7 +43,8 @@
     ],
     "resources": [
       "../resources/7z/7z.exe",
-      "../resources/7z/7z.dll"
+      "../resources/7z/7z.dll",
+      "../resources/icons/hodoku-delete.ico"
     ],
     "publisher": "Fuzen777",
     "copyright": "Copyright (c) 2026 Fuzen777",

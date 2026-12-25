@@ -21,6 +21,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const ICONS_DIR = join(ROOT, "hodoku", "src-tauri", "icons");
+const DELETE_ICON_DIR = join(ROOT, "hodoku", "resources", "icons");
 const PUBLIC_DIR = join(ROOT, "hodoku", "public");
 
 const BROWSER_CANDIDATES = [
@@ -50,6 +51,9 @@ function buildIconSvg(size = 1024, options = {}) {
   const tileBorderWidth = options.tileBorderWidth ?? 12;
   const arrowBottomY = options.arrowBottomY ?? 508;
   const arrowTopY = options.arrowTopY ?? 198;
+  const deleteBadge = options.deleteDot
+    ? `\n  <circle cx="804" cy="220" r="210" fill="#111111"/>\n  <circle cx="804" cy="220" r="165" fill="#ff6467"/>`
+    : "";
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 1024 1024">
   <!-- Hodoku app icon: Unfolded furoshiki cloth with rising arrow in Murasaki purple on the shared dark tile. -->
@@ -62,7 +66,7 @@ function buildIconSvg(size = 1024, options = {}) {
     <path d="M512 648 L512 832"/>
     <path d="M512 ${arrowBottomY} L512 ${arrowTopY}"/>
     <path d="M388 ${arrowTopY + 124} L512 ${arrowTopY} L636 ${arrowTopY + 124}"/>
-  </g>
+  </g>${deleteBadge}
 </svg>
 `;
 }
@@ -196,6 +200,16 @@ function main() {
     }
     writeFileSync(join(ICONS_DIR, "icon.ico"), icoFromPngs(icoFrames));
 
+    mkdirSync(DELETE_ICON_DIR, { recursive: true });
+    const deleteIcoFrames = [];
+    for (const pixels of icoSizes) {
+      const outPath = join(tmpDir, `ico-delete-${pixels}.png`);
+      const svg = buildIconSvg(pixels, { ...opticalOptionsForSize(pixels), deleteDot: true });
+      renderSvgToPng(browser, tmpDir, svg, pixels, pixels, outPath);
+      deleteIcoFrames.push({ pixels, png: readFileSync(outPath) });
+    }
+    writeFileSync(join(DELETE_ICON_DIR, "hodoku-delete.ico"), icoFromPngs(deleteIcoFrames));
+
     if (previewPath) {
       mkdirSync(dirname(previewPath), { recursive: true });
       const strip = (bg, labelColor) =>
@@ -238,7 +252,7 @@ function main() {
       console.log(`Wrote preview contact sheet to ${previewPath}`);
     }
 
-    console.log(`Generated ${pngOutputs.length} PNGs, icon.ico (${icoSizes.length} sizes), and source SVGs.`);
+    console.log(`Generated ${pngOutputs.length} PNGs, icon.ico (${icoSizes.length} sizes), hodoku-delete.ico (${icoSizes.length} sizes), and source SVGs.`);
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }

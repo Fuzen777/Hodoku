@@ -22,6 +22,8 @@ const VERB_OWNER_VALUE: &str = "HodokuExe";
 const SUBMENU_VERB: &str = "Hodoku";
 const DIRECT_VERB_PREFIX: &str = "Hodoku.";
 const SFA_ROOT: &str = r"Software\Classes\SystemFileAssociations";
+/// Windows `ECF_SEPARATORBEFORE` flag for `CommandFlags` (`REG_DWORD`) inserting a separator line above a submenu item.
+const COMMAND_FLAGS_SEPARATOR_BEFORE: u32 = 0x40;
 
 /// Current ownership state of Hodoku's Windows right-click context menu.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,14 +34,15 @@ pub struct ContextMenuStatus {
     pub holder_path: Option<String>,
 }
 
-/// Abstract registry surface (HKCU text values only) so all logic is unit-tested without touching
-/// the live Windows registry.
+/// Abstract registry surface (HKCU text & DWORD values) so all logic is unit-tested without
+/// touching the live Windows registry.
 pub trait Registry: Send + Sync {
     fn get(&self, key: &str, name: &str) -> Option<String>;
     fn key_exists(&self, key: &str) -> bool;
     fn is_empty(&self, key: &str) -> bool;
     fn list_subkeys(&self, key: &str) -> Vec<String>;
     fn set(&self, key: &str, name: &str, data: &str) -> io::Result<()>;
+    fn set_dword(&self, key: &str, name: &str, data: u32) -> io::Result<()>;
     fn remove_value(&self, key: &str, name: &str) -> io::Result<()>;
     fn remove_key(&self, key: &str) -> io::Result<()>;
     fn changed(&self);
@@ -69,6 +72,26 @@ fn command_for(exe: &Path, action: ContextMenuAction) -> String {
 
 fn icon_for(exe: &Path) -> String {
     format!("\"{}\",0", exe.display())
+}
+
+fn escape_mui_verb(label: &str) -> String {
+    label.replace('&', "&&")
+}
+
+/// Locates the bundled red-dot delete icon beside `exe` (supporting portable, NSIS, and dev layouts).
+pub fn find_delete_icon(exe: &Path) -> Option<PathBuf> {
+    let exe_dir = exe.parent()?;
+    for rel in [
+        "resources/icons/hodoku-delete.ico",
+        "_up_/resources/icons/hodoku-delete.ico",
+        "hodoku-delete.ico",
+    ] {
+        let candidate = exe_dir.join(rel);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
 }
 
 fn exe_in_command(command: &str) -> Option<PathBuf> {
@@ -138,6 +161,18 @@ pub fn apply(
     settings: &ContextMenuSettings,
     portable: bool,
 ) -> io::Result<()> {
+    let delete_icon = find_delete_icon(exe);
+    apply_with_delete_icon(registry, exe, delete_icon.as_deref(), settings, portable)
+}
+
+/// Applies `settings` using an explicit optional `delete_icon` path for Delete entries.
+pub fn apply_with_delete_icon(
+    registry: &dyn Registry,
+    exe: &Path,
+    delete_icon: Option<&Path>,
+    settings: &ContextMenuSettings,
+    portable: bool,
+) -> io::Result<()> {
     let normalized = settings.clone().normalized();
     let enabled_actions: Vec<ContextMenuAction> = normalized
         .entries
@@ -151,7 +186,10 @@ pub fn apply(
     }
 
     let exe_str = exe.display().to_string();
-    let icon = icon_for(exe);
+    let keep_icon = icon_for(exe);
+    let delete_icon_value = delete_icon
+        .map(|path| format!("\"{}\",0", path.display()))
+        .unwrap_or_else(|| keep_icon.clone());
 
     for ext in context_menu_extensions() {
         let shell_key = sfa_shell_key(ext);
@@ -164,14 +202,30 @@ pub fn apply(
         if normalized.use_submenu {
             let root = format!(r"{shell_key}\{SUBMENU_VERB}");
             registry.set(&root, "MUIVerb", "Hodoku")?;
-            registry.set(&root, "Icon", &icon)?;
+            registry.set(&root, "Icon", &keep_icon)?;
             registry.set(&root, "SubCommands", "")?;
             registry.set(&root, VERB_OWNER_VALUE, &exe_str)?;
 
+            let mut saw_keep = false;
+            let mut wrote_separator = false;
             for (idx, action) in enabled_actions.iter().enumerate() {
                 let item_key = format!(r"{root}\shell\{idx:02}_{}", action.id());
-                registry.set(&item_key, "MUIVerb", action.label())?;
-                registry.set(&item_key, "Icon", &icon)?;
+                let icon = if action.delete_after() {
+                    &delete_icon_value
+                } else {
+                    saw_keep = true;
+                    &keep_icon
+                };
+                registry.set(&item_key, "MUIVerb", &escape_mui_verb(action.label()))?;
+                registry.set(&item_key, "Icon", icon)?;
+                if action.delete_after() && saw_keep && !wrote_separator {
+                    registry.set_dword(
+                        &item_key,
+                        "CommandFlags",
+                        COMMAND_FLAGS_SEPARATOR_BEFORE,
+                    )?;
+                    wrote_separator = true;
+                }
                 registry.set(
                     &format!(r"{item_key}\command"),
                     "",
@@ -181,8 +235,13 @@ pub fn apply(
         } else {
             for (idx, action) in enabled_actions.iter().enumerate() {
                 let item_key = format!(r"{shell_key}\{DIRECT_VERB_PREFIX}{idx:02}_{}", action.id());
-                registry.set(&item_key, "MUIVerb", action.label())?;
-                registry.set(&item_key, "Icon", &icon)?;
+                let icon = if action.delete_after() {
+                    &delete_icon_value
+                } else {
+                    &keep_icon
+                };
+                registry.set(&item_key, "MUIVerb", &escape_mui_verb(action.label()))?;
+                registry.set(&item_key, "Icon", icon)?;
                 registry.set(&item_key, VERB_OWNER_VALUE, &exe_str)?;
                 registry.set(
                     &format!(r"{item_key}\command"),
@@ -270,7 +329,7 @@ mod windows {
         ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS,
     };
     use windows_sys::Win32::System::Registry::{
-        HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ,
+        HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ,
         RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegEnumKeyExW,
         RegGetValueW, RegOpenKeyExW, RegQueryInfoKeyW, RegSetValueExW,
     };
@@ -443,6 +502,37 @@ mod windows {
             }
         }
 
+        fn set_dword(&self, key: &str, name: &str, data: u32) -> io::Result<()> {
+            let key = wide(key);
+            let name = wide(name);
+            let bytes = data.to_le_bytes();
+            let mut handle: HKEY = ptr::null_mut();
+            // SAFETY: strings are NUL-terminated and outlive the calls; handle is closed once.
+            unsafe {
+                checked(RegCreateKeyExW(
+                    HKEY_CURRENT_USER,
+                    key.as_ptr(),
+                    0,
+                    ptr::null(),
+                    REG_OPTION_NON_VOLATILE,
+                    KEY_WRITE,
+                    ptr::null(),
+                    &mut handle,
+                    ptr::null_mut(),
+                ))?;
+                let written = checked(RegSetValueExW(
+                    handle,
+                    name.as_ptr(),
+                    0,
+                    REG_DWORD,
+                    bytes.as_ptr(),
+                    bytes.len() as u32,
+                ));
+                RegCloseKey(handle);
+                written
+            }
+        }
+
         fn remove_value(&self, key: &str, name: &str) -> io::Result<()> {
             let key = wide(key);
             let name = wide(name);
@@ -496,6 +586,9 @@ impl Registry for WindowsRegistry {
     fn set(&self, _key: &str, _name: &str, _data: &str) -> io::Result<()> {
         Err(io::Error::from(io::ErrorKind::Unsupported))
     }
+    fn set_dword(&self, _key: &str, _name: &str, _data: u32) -> io::Result<()> {
+        Err(io::Error::from(io::ErrorKind::Unsupported))
+    }
     fn remove_value(&self, _key: &str, _name: &str) -> io::Result<()> {
         Ok(())
     }
@@ -516,6 +609,7 @@ mod tests {
     #[derive(Default)]
     struct FakeRegistry {
         keys: Mutex<BTreeMap<String, BTreeMap<String, String>>>,
+        dwords: Mutex<BTreeMap<String, BTreeMap<String, u32>>>,
         changes: Mutex<u32>,
     }
 
@@ -524,6 +618,15 @@ mod tests {
             self.keys
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
+        }
+
+        fn get_dword(&self, key: &str, name: &str) -> Option<u32> {
+            self.dwords
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(&key.to_lowercase())?
+                .get(&name.to_lowercase())
+                .copied()
         }
     }
 
@@ -579,6 +682,27 @@ mod tests {
                 .entry(lower)
                 .or_default()
                 .insert(name.to_lowercase(), data.to_owned());
+            Ok(())
+        }
+
+        fn set_dword(&self, key: &str, name: &str, data: u32) -> io::Result<()> {
+            let lower = key.to_lowercase();
+            let mut guard = self.lock();
+            let mut built = String::new();
+            for segment in lower.split('\\') {
+                if !built.is_empty() {
+                    built.push('\\');
+                }
+                built.push_str(segment);
+                guard.entry(built.clone()).or_default();
+            }
+            drop(guard);
+            self.dwords
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .entry(lower)
+                .or_default()
+                .insert(name.to_lowercase(), data);
             Ok(())
         }
 
@@ -687,7 +811,93 @@ mod tests {
         assert_eq!(
             reg.get(&format!(r"{shell}\Hodoku.00_here_delete"), "MUIVerb")
                 .as_deref(),
-            Some("Extract Here & Delete")
+            Some("Extract Here && Delete")
+        );
+    }
+
+    #[test]
+    fn delete_entries_escape_ampersand_use_red_dot_icon_and_separator_flag() {
+        let reg = FakeRegistry::default();
+        let exe = Path::new(r"C:\Apps\Hodoku\Hodoku.exe");
+        let delete_ico = Path::new(r"C:\Apps\Hodoku\resources\icons\hodoku-delete.ico");
+
+        apply_with_delete_icon(
+            &reg,
+            exe,
+            Some(delete_ico),
+            &ContextMenuSettings::default(),
+            false,
+        )
+        .unwrap();
+
+        let root = r"Software\Classes\SystemFileAssociations\.zip\shell\Hodoku\shell";
+        // Keep entry uses main exe icon and has no separator.
+        assert_eq!(
+            reg.get(&format!(r"{root}\00_smart_keep"), "Icon")
+                .as_deref(),
+            Some(r#""C:\Apps\Hodoku\Hodoku.exe",0"#)
+        );
+        assert_eq!(
+            reg.get_dword(&format!(r"{root}\00_smart_keep"), "CommandFlags"),
+            None
+        );
+
+        // First delete entry after keep gets escaped &&, red-dot icon, and ECF_SEPARATORBEFORE (0x40).
+        assert_eq!(
+            reg.get(&format!(r"{root}\03_smart_delete"), "MUIVerb")
+                .as_deref(),
+            Some("Extract Smart && Delete")
+        );
+        assert_eq!(
+            reg.get(&format!(r"{root}\03_smart_delete"), "Icon")
+                .as_deref(),
+            Some(r#""C:\Apps\Hodoku\resources\icons\hodoku-delete.ico",0"#)
+        );
+        assert_eq!(
+            reg.get_dword(&format!(r"{root}\03_smart_delete"), "CommandFlags"),
+            Some(0x40)
+        );
+        // Subsequent delete entries do NOT get another separator line.
+        assert_eq!(
+            reg.get_dword(&format!(r"{root}\04_folder_delete"), "CommandFlags"),
+            None
+        );
+
+        // When only delete entries are enabled, no leading separator is written.
+        let delete_only = ContextMenuSettings {
+            enabled: Some(true),
+            use_submenu: true,
+            entries: vec![
+                ContextMenuEntry {
+                    action: ContextMenuAction::SmartKeep,
+                    enabled: false,
+                },
+                ContextMenuEntry {
+                    action: ContextMenuAction::FolderKeep,
+                    enabled: false,
+                },
+                ContextMenuEntry {
+                    action: ContextMenuAction::HereKeep,
+                    enabled: false,
+                },
+                ContextMenuEntry {
+                    action: ContextMenuAction::SmartDelete,
+                    enabled: true,
+                },
+                ContextMenuEntry {
+                    action: ContextMenuAction::FolderDelete,
+                    enabled: true,
+                },
+                ContextMenuEntry {
+                    action: ContextMenuAction::HereDelete,
+                    enabled: true,
+                },
+            ],
+        };
+        apply_with_delete_icon(&reg, exe, Some(delete_ico), &delete_only, false).unwrap();
+        assert_eq!(
+            reg.get_dword(&format!(r"{root}\00_smart_delete"), "CommandFlags"),
+            None
         );
     }
 
