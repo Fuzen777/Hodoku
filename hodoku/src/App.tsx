@@ -3,10 +3,7 @@ import {
   Archive,
   FolderPlus,
   FolderSearch,
-  Pause,
-  Play,
   Settings as SettingsIcon,
-  Trash2,
   Upload,
 } from "lucide-react";
 import { attachTooltipHost } from "@fuzen/ui/core";
@@ -16,7 +13,7 @@ import { api, isTauri } from "./api";
 import { resolveNotificationTab, type ActiveView } from "./notificationRouting";
 import { ArchiveBrowser, type BrowseTarget } from "./components/ArchiveBrowser";
 import { Button } from "./components/Button";
-import { JobRow } from "./components/JobRow";
+import { QueueSection } from "./components/QueueSection";
 import { SettingsView } from "./components/SettingsView";
 import { StagedPanel } from "./components/StagedPanel";
 import { ToastProvider } from "./components/ToastStack";
@@ -501,58 +498,28 @@ function HodokuApp() {
               )}
 
               {queue.jobs.length > 0 && (
-                <section className="flex flex-col gap-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-sm font-semibold text-fg">{strings.queue.heading}</h2>
-                    <div className="flex items-center gap-1.5">
-                      <Button variant="secondary" size="sm" onClick={() => void handleAddArchives()}>
-                        <FolderPlus className="size-3.5" />
-                        {strings.queue.addFiles}
-                      </Button>
-                      {hasExtracting && (
-                        <Button variant="secondary" size="sm" onClick={() => void api.pauseAll()}>
-                          <Pause className="size-3.5" />
-                          {strings.queue.pauseAll}
-                        </Button>
-                      )}
-                      {hasPaused && (
-                        <Button variant="secondary" size="sm" onClick={() => void api.resumeAll()}>
-                          <Play className="size-3.5" />
-                          {strings.queue.resumeAll}
-                        </Button>
-                      )}
-                      {hasFinished && (
-                        <Button variant="ghost" size="sm" onClick={() => void api.clearFinished()}>
-                          <Trash2 className="size-3.5" />
-                          {strings.queue.clearFinished}
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-2">
-                    {queue.jobs.map((job) => (
-                      <JobRow
-                        key={job.id}
-                        job={job}
-                        onPause={(id) => void api.pauseJob(id)}
-                        onResume={(id) => void api.resumeJob(id)}
-                        onCancel={(id) => void api.cancelJob(id)}
-                        onRetry={(id) => void api.retryJob(id)}
-                        onRemove={(id) => void api.removeJob(id)}
-                        onOpenFolder={(path) => void api.openPath(path)}
-                        onSubmitPassword={(id, pw, save) =>
-                          void api.submitPassword(id, pw, save)
-                        }
-                        onResolveConflict={(
-                          id: number,
-                          action: ConflictAction | null,
-                          applyToAll: boolean,
-                        ) => void api.resolveConflict(id, action, applyToAll)}
-                      />
-                    ))}
-                  </div>
-                </section>
+                <QueueSection
+                  jobs={queue.jobs}
+                  hasExtracting={hasExtracting}
+                  hasPaused={hasPaused}
+                  hasFinished={hasFinished}
+                  onAddArchives={() => void handleAddArchives()}
+                  onPauseAll={() => void api.pauseAll()}
+                  onResumeAll={() => void api.resumeAll()}
+                  onClearFinished={() => void api.clearFinished()}
+                  onPause={(id) => void api.pauseJob(id)}
+                  onResume={(id) => void api.resumeJob(id)}
+                  onCancel={(id) => void api.cancelJob(id)}
+                  onRetry={(id) => void api.retryJob(id)}
+                  onRemove={(id) => void api.removeJob(id)}
+                  onOpenFolder={(path) => void api.openPath(path)}
+                  onSubmitPassword={(id, pw, save) => void api.submitPassword(id, pw, save)}
+                  onResolveConflict={(
+                    id: number,
+                    action: ConflictAction | null,
+                    applyToAll: boolean,
+                  ) => void api.resolveConflict(id, action, applyToAll)}
+                />
               )}
             </>
           )}
@@ -574,7 +541,7 @@ function HodokuApp() {
         mode="history"
         appName={strings.appName}
         appIcon={<img src="/favicon.svg" alt="" className="size-10 rounded-[8px]" />}
-        currentVersion={appInfo?.version ?? "0.1.17"}
+        currentVersion={appInfo?.version ?? "0.1.18"}
         releases={[]}
         onClose={() => setWhatsNewOpen(false)}
       />

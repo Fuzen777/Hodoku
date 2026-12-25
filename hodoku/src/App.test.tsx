@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { JobRow } from "./components/JobRow";
+import { QueueSection } from "./components/QueueSection";
 import { SettingsView } from "./components/SettingsView";
 import { StagedPanel } from "./components/StagedPanel";
 import { applyBackdrop } from "./theme";
@@ -175,5 +176,79 @@ describe("Backdrop options", () => {
         notifications: { attentionMode: "bringToFront", errorNotifications: false },
       }),
     );
+  });
+});
+
+describe("QueueSection grouping", () => {
+  it("renders collapsible status groups and hides headers for a single group", () => {
+    const doneJob = baseJob({
+      id: 2,
+      name: "Done.zip",
+      status: {
+        kind: "done",
+        placed: "D:\\Done",
+        files: 1,
+        bytes: 100,
+        skipped: [],
+        deleted: false,
+        passwordUsed: false,
+      },
+    });
+    const noop = vi.fn();
+    const { rerender } = render(
+      <QueueSection
+        jobs={[baseJob({ id: 1, name: "Active.zip" }), doneJob]}
+        hasExtracting
+        hasPaused={false}
+        hasFinished
+        onAddArchives={noop}
+        onPauseAll={noop}
+        onResumeAll={noop}
+        onClearFinished={noop}
+        onPause={noop}
+        onResume={noop}
+        onCancel={noop}
+        onRetry={noop}
+        onRemove={noop}
+        onOpenFolder={noop}
+        onSubmitPassword={noop}
+        onResolveConflict={noop}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: /Extracting/i })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    const finishedHeader = screen.getByRole("button", { name: /^Finished/i });
+    expect(finishedHeader).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("Done.zip")).not.toBeInTheDocument();
+
+    fireEvent.click(finishedHeader);
+    expect(finishedHeader).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Done.zip")).toBeInTheDocument();
+
+    rerender(
+      <QueueSection
+        jobs={[doneJob]}
+        hasExtracting={false}
+        hasPaused={false}
+        hasFinished
+        onAddArchives={noop}
+        onPauseAll={noop}
+        onResumeAll={noop}
+        onClearFinished={noop}
+        onPause={noop}
+        onResume={noop}
+        onCancel={noop}
+        onRetry={noop}
+        onRemove={noop}
+        onOpenFolder={noop}
+        onSubmitPassword={noop}
+        onResolveConflict={noop}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /^Finished/i })).not.toBeInTheDocument();
+    expect(screen.getByText("Done.zip")).toBeInTheDocument();
   });
 });

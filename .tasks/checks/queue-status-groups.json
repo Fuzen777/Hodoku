@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "queue-status-groups",
+  "title": "Queue Status Groups",
+  "steps": "1. Queue multiple archives mixing active, waiting, password/failed, and finished jobs. 2. Confirm headers appear in order: Needs Attention, Extracting, Waiting, Finished (with Finished collapsed while active work runs). 3. Expand/collapse Finished and verify it stays clean in Dark, Light, and Mica modes. 4. Clear active jobs so only Finished remains and confirm the redundant Finished header hides.",
+  "expected": "Jobs group automatically in the specified order, Finished collapses during active work, manual toggles work, and single-group queues omit redundant headers.",
+  "tasks": [
+    "HODO-024"
+  ],
+  "runs": [
+    {
+      "id": "f25b0d80-b3ac-4051-8b57-ee6cd3abeeb2",
+      "result": "partial",
+      "evidence": "Added queueGroups.ts, QueueSection.tsx, and unit tests at v0.1.18. Passed cargo fmt --all --check, cargo check --workspace --offline, npm run check (27/27 Vitest), and npm run build. Visual check across themes left for Fuzen.",
+      "author": "Gemini",
+      "author_type": "agent",
+      "ran_at": "2026-12-25T23:32:12Z"
+    }
+  ],
+  "created_at": "2026-12-25T23:32:12Z",
+  "updated_at": "2026-12-25T23:32:12Z"
+}

@@ -87,6 +87,12 @@ export const strings = {
   },
   queue: {
     heading: "Extraction Queue",
+    groups: {
+      attention: "Needs Attention",
+      extracting: "Extracting",
+      waiting: "Waiting",
+      finished: "Finished",
+    },
     pauseAll: "Pause All",
     resumeAll: "Resume All",
     clearFinished: "Clear Finished",

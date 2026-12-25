@@ -24,7 +24,7 @@
 - Frameless Tauri 2 + React 19 window with shared `@fuzen/ui` title bar, Snap Layouts, theme switcher (Auto/Light/Dark), and Windows backdrop switcher (Solid, Mica, Mica Alt, Acrylic).
 - Single-instance handoff: archives opened or dropped join the same running instance.
 - Double-clicking or dropping archives stages them with `Smart` / `Folder` / `Here`, output folder picker, and `Delete Archive After Extracting` (moves to Recycle Bin only when nothing was skipped).
-- Per-drive extraction queue with live progress bars, speed, ETA, Pause/Resume, Cancel, Retry, and `Open Folder`.
+- Per-drive extraction queue with status groups (**Needs Attention**, **Extracting**, **Waiting**, **Finished**), collapsible group headers (collapsing **Finished** while active work runs; hidden when all jobs share one group), live progress bars, speed, ETA, Pause/Resume, Cancel, Retry, and `Open Folder`.
 - Windows taskbar progress bar showing aggregate queue progress (green while extracting, yellow when paused or waiting for input, red on errors).
 - Configurable attention behavior (`Notify Only`, `Show & Flash`, `Bring to Front` with fullscreen flash fallback) and Fuzen-UI desktop notifications for extraction errors when hidden or unfocused.
 - Inline password prompt (parks the job so other queued archives continue, `"Save for Future"` checked by default) and inline conflict prompt (`Replace`, `Skip`, `Keep Both`, `"Apply to All"`).
