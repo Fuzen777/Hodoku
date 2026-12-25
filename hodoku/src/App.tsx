@@ -1,0 +1,408 @@
+import { useCallback, useEffect, useState } from "react";
+import { Archive, FolderPlus, Pause, Play, Settings as SettingsIcon, Trash2, Upload } from "lucide-react";
+import { attachTooltipHost } from "@fuzen/ui/core";
+import { WhatsNewModal } from "@fuzen/ui/react";
+import { ThemeButton, TitleBar } from "@fuzen/ui/tauri/react";
+import { api } from "./api";
+import { Button } from "./components/Button";
+import { JobRow } from "./components/JobRow";
+import { SettingsView } from "./components/SettingsView";
+import { StagedPanel } from "./components/StagedPanel";
+import { ToastProvider } from "./components/ToastStack";
+import { useToast } from "./components/toast";
+import { strings } from "./strings";
+import { applyBackdrop, applyTheme } from "./theme";
+import type { AppInfo, ConflictAction, QueueSnapshot, Settings, Theme, UnpackPlace } from "./types";
+
+type ActiveView = "extract" | "settings";
+
+const DEFAULT_SETTINGS: Settings = {
+  defaultPlace: "smart",
+  defaultDelete: false,
+  showWindowAfterSecs: 3,
+  appearance: { theme: "auto", backdrop: "off" },
+  whatsNew: { autoOpen: true },
+  lastRunVersion: null,
+};
+
+function HodokuApp() {
+  const toast = useToast();
+  const [view, setView] = useState<ActiveView>("extract");
+  const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [passwordsBase, setPasswordsBase] = useState<string[]>([]);
+  const [passwordsPath, setPasswordsPath] = useState("");
+  const [queue, setQueue] = useState<QueueSnapshot>({ staged: [], jobs: [] });
+  const [dragging, setDragging] = useState(false);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+
+  const reportUnsupported = useCallback(
+    (count: number) => {
+      if (count > 0) {
+        toast.show({
+          tone: "warning",
+          title: strings.queue.unsupportedToast(count),
+        });
+      }
+    },
+    [toast],
+  );
+
+  useEffect(() => {
+    const detach = attachTooltipHost();
+    const onContextMenu = (event: MouseEvent) => {
+      const target = event.target;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement
+      ) {
+        return;
+      }
+      event.preventDefault();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey && event.key === ",") {
+        event.preventDefault();
+        setView("settings");
+      }
+    };
+    document.addEventListener("contextmenu", onContextMenu);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      detach();
+      document.removeEventListener("contextmenu", onContextMenu);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    const init = async () => {
+      const [info, loadedSettings, loadedPasswords, snapshot] = await Promise.all([
+        api.appInfo(),
+        api.getSettings(),
+        api.getPasswords(),
+        api.queueSnapshot(),
+      ]);
+      if (!mounted) return;
+      setAppInfo(info);
+      setSettings(loadedSettings);
+      applyTheme(loadedSettings.appearance.theme);
+      applyBackdrop(loadedSettings.appearance.backdrop);
+      setPasswordsBase(loadedPasswords.passwords);
+      setPasswordsPath(loadedPasswords.path);
+      setQueue(snapshot);
+      requestAnimationFrame(() => {
+        void api.uiReady();
+      });
+    };
+    void init();
+
+    const unlistenQueue = api.onQueue((snapshot) => {
+      if (mounted) setQueue(snapshot);
+    });
+    const unlistenNav = api.onNav((next) => {
+      if (mounted && (next === "extract" || next === "settings")) {
+        setView(next);
+      }
+    });
+    const unlistenDrop = api.onDragDrop((event) => {
+      if (!mounted) return;
+      if (event.type === "enter" || event.type === "over") {
+        setDragging(true);
+      } else if (event.type === "leave") {
+        setDragging(false);
+      } else if (event.type === "drop") {
+        setDragging(false);
+        const paths = event.paths ?? [];
+        if (paths.length === 0) return;
+        void api.markInteracted();
+        void api.stageArchives(paths).then((res) => {
+          reportUnsupported(res.unsupported.length);
+          setView("extract");
+        });
+      }
+    });
+
+    return () => {
+      mounted = false;
+      void unlistenQueue.then((fn) => fn());
+      void unlistenNav.then((fn) => fn());
+      void unlistenDrop.then((fn) => fn());
+    };
+  }, [reportUnsupported]);
+
+  const handleSaveSettings = async (next: Settings) => {
+    const previous = settings;
+    setSettings(next);
+    applyTheme(next.appearance.theme);
+    applyBackdrop(next.appearance.backdrop);
+    try {
+      const saved = await api.saveSettings(next);
+      setSettings(saved);
+    } catch {
+      setSettings(previous);
+      applyTheme(previous.appearance.theme);
+      applyBackdrop(previous.appearance.backdrop);
+      toast.show({ tone: "error", title: strings.settings.saveErrorToast });
+    }
+  };
+
+  const handleThemeButton = (theme: Theme) => {
+    void handleSaveSettings({
+      ...settings,
+      appearance: { ...settings.appearance, theme },
+    });
+  };
+
+  const handleSavePasswords = async (base: string[], text: string) => {
+    try {
+      const updated = await api.savePasswords(base, text);
+      setPasswordsBase(updated.passwords);
+      setPasswordsPath(updated.path);
+      toast.show({ tone: "success", title: strings.settings.passwordsSaved });
+    } catch {
+      toast.show({ tone: "error", title: strings.settings.passwordsSaveError });
+    }
+  };
+
+  const handleAddArchives = async () => {
+    const chosen = await api.pickArchives();
+    if (chosen.length === 0) return;
+    const res = await api.stageArchives(chosen);
+    reportUnsupported(res.unsupported.length);
+    setView("extract");
+  };
+
+  const handleExtractStaged = (
+    place: UnpackPlace,
+    deleteAfter: boolean,
+    targetFolder: string | null,
+  ) => {
+    void api.extractStaged(place, deleteAfter, targetFolder);
+  };
+
+  const activeCount = queue.jobs.filter(
+    (j) =>
+      j.status.kind === "queued" ||
+      j.status.kind === "extracting" ||
+      j.status.kind === "paused" ||
+      j.status.kind === "needsPassword" ||
+      j.status.kind === "needsConflict",
+  ).length;
+  const hasExtracting = queue.jobs.some((j) => j.status.kind === "extracting");
+  const hasPaused = queue.jobs.some((j) => j.status.kind === "paused");
+  const hasFinished = queue.jobs.some(
+    (j) =>
+      j.status.kind === "done" ||
+      j.status.kind === "failed" ||
+      j.status.kind === "cancelled",
+  );
+
+  const isEmpty = queue.staged.length === 0 && queue.jobs.length === 0;
+
+  return (
+    <div className="relative flex h-full flex-col overflow-hidden">
+      <TitleBar
+        height={44}
+        left={
+          <div className="flex items-center gap-2 pl-3">
+            <img src="/favicon.svg" alt="" className="size-5 rounded-[4px]" draggable={false} />
+            <span className="text-sm font-semibold text-fg select-none">{strings.appName}</span>
+            <nav className="ml-3 flex items-center gap-1" aria-label="Main">
+              <button
+                type="button"
+                aria-current={view === "extract" ? "page" : undefined}
+                onClick={() => setView("extract")}
+                className={`relative inline-flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-sm font-medium transition-colors cursor-pointer ${
+                  view === "extract"
+                    ? "text-fg"
+                    : "text-fg-secondary hover:text-fg hover:bg-control"
+                }`}
+              >
+                <Archive className="size-4" />
+                <span>{strings.nav.extract}</span>
+                {activeCount > 0 && (
+                  <span className="ml-0.5 inline-flex min-w-[18px] items-center justify-center rounded-full bg-accent-fill px-1 text-[11px] font-medium text-on-accent tabular-nums">
+                    {activeCount}
+                  </span>
+                )}
+                {view === "extract" && (
+                  <span className="absolute bottom-0 left-2 right-2 h-0.5 rounded-full bg-progress-fill" />
+                )}
+              </button>
+              <button
+                type="button"
+                aria-current={view === "settings" ? "page" : undefined}
+                onClick={() => setView("settings")}
+                className={`relative inline-flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-sm font-medium transition-colors cursor-pointer ${
+                  view === "settings"
+                    ? "text-fg"
+                    : "text-fg-secondary hover:text-fg hover:bg-control"
+                }`}
+              >
+                <SettingsIcon className="size-4" />
+                <span>{strings.nav.settings}</span>
+                {view === "settings" && (
+                  <span className="absolute bottom-0 left-2 right-2 h-0.5 rounded-full bg-progress-fill" />
+                )}
+              </button>
+            </nav>
+          </div>
+        }
+        right={
+          <div className="flex items-center pr-1">
+            <ThemeButton
+              theme={settings.appearance.theme}
+              onChange={handleThemeButton}
+              labels={{
+                toLight: strings.titleBar.themeToLight,
+                toDark: strings.titleBar.themeToDark,
+                rightClickForAuto: strings.titleBar.themeAutoHint,
+                followingWindows: strings.titleBar.themeFollowing,
+              }}
+            />
+          </div>
+        }
+        controlLabels={{
+          minimize: strings.titleBar.minimize,
+          maximize: strings.titleBar.maximize,
+          restore: strings.titleBar.restore,
+          close: strings.titleBar.close,
+        }}
+      />
+
+      <main className="flex-1 overflow-y-auto px-5 pt-4 pb-5">
+        <div className="mx-auto max-w-3xl flex flex-col gap-4">
+          {view === "settings" && appInfo ? (
+            <SettingsView
+              appInfo={appInfo}
+              settings={settings}
+              passwordsBase={passwordsBase}
+              passwordsPath={passwordsPath}
+              onSaveSettings={handleSaveSettings}
+              onSavePasswords={handleSavePasswords}
+              onOpenDataFolder={() => void api.openDataFolder()}
+              onOpenPasswordsFolder={() => void api.openPasswordsFolder()}
+              onOpenWhatsNew={() => setWhatsNewOpen(true)}
+            />
+          ) : isEmpty ? (
+            <div className="flex flex-col items-center justify-center rounded-[12px] border border-dashed border-line bg-surface px-6 py-16 text-center mt-6">
+              <Archive className="size-10 text-fg-muted mb-3" />
+              <h1 className="text-[20px] font-semibold text-fg">{strings.empty.title}</h1>
+              <p className="mt-1.5 max-w-sm text-sm text-fg-secondary">{strings.empty.body}</p>
+              <Button
+                variant="primary"
+                size="md"
+                className="mt-5"
+                onClick={() => void handleAddArchives()}
+              >
+                <FolderPlus className="size-4" />
+                {strings.empty.chooseFiles}
+              </Button>
+            </div>
+          ) : (
+            <>
+              {queue.staged.length > 0 && (
+                <StagedPanel
+                  key={`${settings.defaultPlace}-${settings.defaultDelete}`}
+                  staged={queue.staged}
+                  defaultPlace={settings.defaultPlace}
+                  defaultDelete={settings.defaultDelete}
+                  onPickFolder={() => api.pickFolder()}
+                  onRemoveStaged={(path) => void api.removeStaged(path)}
+                  onClearStaged={() => void api.clearStaged()}
+                  onExtract={handleExtractStaged}
+                />
+              )}
+
+              {queue.jobs.length > 0 && (
+                <section className="flex flex-col gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-sm font-semibold text-fg">{strings.queue.heading}</h2>
+                    <div className="flex items-center gap-1.5">
+                      <Button variant="secondary" size="sm" onClick={() => void handleAddArchives()}>
+                        <FolderPlus className="size-3.5" />
+                        {strings.queue.addFiles}
+                      </Button>
+                      {hasExtracting && (
+                        <Button variant="secondary" size="sm" onClick={() => void api.pauseAll()}>
+                          <Pause className="size-3.5" />
+                          {strings.queue.pauseAll}
+                        </Button>
+                      )}
+                      {hasPaused && (
+                        <Button variant="secondary" size="sm" onClick={() => void api.resumeAll()}>
+                          <Play className="size-3.5" />
+                          {strings.queue.resumeAll}
+                        </Button>
+                      )}
+                      {hasFinished && (
+                        <Button variant="ghost" size="sm" onClick={() => void api.clearFinished()}>
+                          <Trash2 className="size-3.5" />
+                          {strings.queue.clearFinished}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    {queue.jobs.map((job) => (
+                      <JobRow
+                        key={job.id}
+                        job={job}
+                        onPause={(id) => void api.pauseJob(id)}
+                        onResume={(id) => void api.resumeJob(id)}
+                        onCancel={(id) => void api.cancelJob(id)}
+                        onRetry={(id) => void api.retryJob(id)}
+                        onRemove={(id) => void api.removeJob(id)}
+                        onOpenFolder={(path) => void api.openPath(path)}
+                        onSubmitPassword={(id, pw, save) =>
+                          void api.submitPassword(id, pw, save)
+                        }
+                        onResolveConflict={(
+                          id: number,
+                          action: ConflictAction | null,
+                          applyToAll: boolean,
+                        ) => void api.resolveConflict(id, action, applyToAll)}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+            </>
+          )}
+        </div>
+      </main>
+
+      {dragging && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 top-[44px] z-40 flex items-center justify-center bg-scrim p-6">
+          <div className="flex flex-col items-center gap-2 rounded-[16px] border-2 border-dashed border-accent bg-surface px-10 py-8 text-center shadow-xl">
+            <Upload className="size-8 text-accent" />
+            <p className="text-base font-semibold text-fg">{strings.drop.overlayTitle}</p>
+            <p className="text-xs text-fg-secondary">{strings.drop.overlayBody}</p>
+          </div>
+        </div>
+      )}
+
+      <WhatsNewModal
+        open={whatsNewOpen}
+        mode="history"
+        appName={strings.appName}
+        appIcon={<img src="/favicon.svg" alt="" className="size-10 rounded-[8px]" />}
+        currentVersion={appInfo?.version ?? "0.1.3"}
+        releases={[]}
+        onClose={() => setWhatsNewOpen(false)}
+      />
+    </div>
+  );
+}
+
+export function App() {
+  return (
+    <ToastProvider>
+      <HodokuApp />
+    </ToastProvider>
+  );
+}
+export default App;

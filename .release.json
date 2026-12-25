@@ -1,0 +1,10 @@
+{
+  "name": "Hodoku",
+  "versionFiles": [
+    { "path": "hodoku/package.json", "kind": "package-json" },
+    { "path": "hodoku/package-lock.json", "kind": "package-lock" },
+    { "path": "hodoku/Cargo.toml", "kind": "cargo-toml", "workspace": true }
+  ],
+  "cargoLock": "hodoku/Cargo.toml",
+  "build": { "command": "Scripts\\Hodoku - Build-Portable.cmd", "shell": "cmd" }
+}

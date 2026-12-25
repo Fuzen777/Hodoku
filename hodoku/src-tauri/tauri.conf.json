@@ -1,0 +1,64 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Hodoku",
+  "mainBinaryName": "Hodoku",
+  "version": "../package.json",
+  "identifier": "io.github.fuzen777.hodoku",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Hodoku",
+        "width": 780,
+        "height": 580,
+        "minWidth": 560,
+        "minHeight": 420,
+        "center": true,
+        "visible": false,
+        "transparent": true,
+        "decorations": false,
+        "backgroundColor": "#111111",
+        "dragDropEnabled": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "resources": [
+      "../resources/7z/7z.exe",
+      "../resources/7z/7z.dll"
+    ],
+    "publisher": "Fuzen777",
+    "copyright": "Copyright (c) 2026 Fuzen777",
+    "homepage": "https://github.com/Fuzen777/Hodoku",
+    "shortDescription": "Fast Windows archive extraction utility.",
+    "longDescription": "Hodoku extracts zip, rar, 7z, tar, iso, cab, and split archives with shared passwords, conflict prompts, and smart quick-job handling.",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "./windows/hooks.nsh"
+      },
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      }
+    }
+  }
+}

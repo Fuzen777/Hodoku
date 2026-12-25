@@ -1,0 +1,582 @@
+//! Hodoku's Tauri desktop shell: single-instance handoff, smart quick-job window delay,
+//! queue/settings/passwords commands, and live theme/backdrop switching.
+
+mod appearance;
+mod args;
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use args::LaunchIntent;
+use hodoku_core::data_folder;
+use hodoku_core::passwords::{PasswordStore, parse_box_lines};
+use hodoku_core::queue::{
+    EnqueueResult, ExtractionQueue, JobId, QueueEvent, QueueSnapshot, StageResult,
+};
+use hodoku_core::settings::{Settings, SettingsStore};
+use hodoku_core::unpack::{ConflictResolution, UnpackPlace};
+use hodoku_core::window_delay::{
+    LaunchMode, VisibilityAction, VisibilityInput, WindowVisibilityPolicy,
+};
+use serde::Serialize;
+use tauri::utils::config::AppDirectoriesOverride;
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
+use tauri_plugin_opener::OpenerExt;
+use tauri_plugin_window_state::StateFlags;
+
+const QUEUE_EVENT_NAME: &str = "hodoku://queue";
+const NAV_EVENT_NAME: &str = "hodoku://nav";
+const MONITOR_INTERVAL: Duration = Duration::from_millis(100);
+const UI_READY_FALLBACK: Duration = Duration::from_secs(3);
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AppInfo {
+    version: String,
+    portable: bool,
+    data_folder: String,
+    passwords_file: String,
+    backdrop_support: appearance::BackdropSupport,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PasswordsPayload {
+    passwords: Vec<String>,
+    path: String,
+}
+
+struct AppState {
+    data_folder: PathBuf,
+    settings: Arc<SettingsStore>,
+    passwords: PasswordStore,
+    queue: Arc<ExtractionQueue>,
+    visibility: Mutex<VisibilityController>,
+}
+
+struct VisibilityController {
+    policy: WindowVisibilityPolicy,
+    ui_ready: bool,
+    show_requested_at: Option<Instant>,
+    user_interacted: bool,
+}
+
+impl VisibilityController {
+    fn new(mode: LaunchMode, show_after_secs: f64) -> Self {
+        Self {
+            policy: WindowVisibilityPolicy::new(mode, show_after_secs, Instant::now()),
+            ui_ready: false,
+            show_requested_at: None,
+            user_interacted: false,
+        }
+    }
+}
+
+fn focus_window(window: &WebviewWindow) {
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+fn reveal_main_window(app: &AppHandle, state: &AppState) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let should_show = {
+        let mut vis = state
+            .visibility
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let requested = *vis.show_requested_at.get_or_insert_with(Instant::now);
+        let ready = vis.ui_ready || requested.elapsed() >= UI_READY_FALLBACK;
+        if ready && !vis.policy.is_shown() {
+            vis.policy.mark_shown(Instant::now());
+            true
+        } else {
+            false
+        }
+    };
+    if should_show {
+        focus_window(&window);
+    }
+}
+
+fn start_visibility_monitor(app: AppHandle) {
+    thread::spawn(move || {
+        loop {
+            thread::sleep(MONITOR_INTERVAL);
+            let Some(state) = app.try_state::<Arc<AppState>>() else {
+                return;
+            };
+            let agg = state.queue.aggregate_stats();
+            let action = {
+                let mut vis = state
+                    .visibility
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let input = VisibilityInput {
+                    now: Instant::now(),
+                    bytes_done: agg.bytes_done,
+                    bytes_total: agg.bytes_total,
+                    files_done: agg.files_done,
+                    files_total: agg.files_total,
+                    needs_attention: agg.needs_attention,
+                    all_finished: agg.all_finished,
+                    all_succeeded_without_skips: agg.all_succeeded_without_skips,
+                    user_interacted: vis.user_interacted,
+                };
+                let act = vis.policy.evaluate(&input);
+                if act == VisibilityAction::Show {
+                    vis.show_requested_at.get_or_insert_with(Instant::now);
+                }
+                act
+            };
+
+            match action {
+                VisibilityAction::Show => {
+                    reveal_main_window(&app, &state);
+                }
+                VisibilityAction::AutoClose => {
+                    app.exit(0);
+                    return;
+                }
+                VisibilityAction::StayHidden | VisibilityAction::StayVisible => {}
+            }
+        }
+    });
+}
+
+fn handle_intent(app: &AppHandle, state: &Arc<AppState>, intent: LaunchIntent) {
+    let settings = state.settings.get();
+    match intent {
+        LaunchIntent::QuitForPublish { pid } => {
+            if pid == std::process::id() {
+                app.exit(0);
+            }
+        }
+        LaunchIntent::Manual => {
+            {
+                let mut vis = state
+                    .visibility
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                vis.policy.pin_visible();
+                vis.user_interacted = true;
+            }
+            reveal_main_window(app, state);
+            if let Some(window) = app.get_webview_window("main") {
+                focus_window(&window);
+            }
+            let _ = app.emit(NAV_EVENT_NAME, "extract");
+        }
+        LaunchIntent::Stage { paths } => {
+            {
+                let mut vis = state
+                    .visibility
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                vis.policy.pin_visible();
+                vis.user_interacted = true;
+            }
+            state.queue.stage_paths(&paths);
+            reveal_main_window(app, state);
+            if let Some(window) = app.get_webview_window("main") {
+                focus_window(&window);
+            }
+            let _ = app.emit(NAV_EVENT_NAME, "extract");
+        }
+        LaunchIntent::AutoExtract {
+            paths,
+            place,
+            delete_after,
+            output,
+        } => {
+            let place = place.unwrap_or(settings.default_place);
+            let delete_after = delete_after.unwrap_or(settings.default_delete);
+            state
+                .queue
+                .enqueue_paths(&paths, place, delete_after, output);
+        }
+    }
+}
+
+#[tauri::command]
+fn app_info(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    backdrop: State<'_, appearance::BackdropState>,
+) -> AppInfo {
+    AppInfo {
+        version: app.package_info().version.to_string(),
+        portable: data_folder::portable_folder().is_some(),
+        data_folder: state.data_folder.display().to_string(),
+        passwords_file: state.passwords.path().display().to_string(),
+        backdrop_support: backdrop.support(),
+    }
+}
+
+#[tauri::command]
+fn ui_ready(app: AppHandle, state: State<'_, Arc<AppState>>) {
+    let should_reveal = {
+        let mut vis = state
+            .visibility
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        vis.ui_ready = true;
+        vis.show_requested_at.is_some() && !vis.policy.is_shown()
+    };
+    if should_reveal {
+        reveal_main_window(&app, &state);
+    }
+}
+
+#[tauri::command]
+fn mark_interacted(state: State<'_, Arc<AppState>>) {
+    let mut vis = state
+        .visibility
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    vis.user_interacted = true;
+    vis.policy.pin_visible();
+}
+
+#[tauri::command]
+fn queue_snapshot(state: State<'_, Arc<AppState>>) -> QueueSnapshot {
+    state.queue.snapshot()
+}
+
+#[tauri::command]
+fn stage_archives(state: State<'_, Arc<AppState>>, paths: Vec<String>) -> StageResult {
+    let mut vis = state
+        .visibility
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    vis.user_interacted = true;
+    vis.policy.pin_visible();
+    drop(vis);
+    let path_bufs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    state.queue.stage_paths(&path_bufs)
+}
+
+#[tauri::command]
+fn remove_staged(state: State<'_, Arc<AppState>>, archive_path: String) {
+    state.queue.remove_staged(&archive_path);
+}
+
+#[tauri::command]
+fn clear_staged(state: State<'_, Arc<AppState>>) {
+    state.queue.clear_staged();
+}
+
+#[tauri::command]
+fn extract_staged(
+    state: State<'_, Arc<AppState>>,
+    place: UnpackPlace,
+    delete_after: bool,
+    target_folder: Option<String>,
+) -> Vec<JobId> {
+    state.queue.extract_staged(
+        place,
+        delete_after,
+        target_folder
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from),
+    )
+}
+
+#[tauri::command]
+fn enqueue_archives(
+    state: State<'_, Arc<AppState>>,
+    paths: Vec<String>,
+    place: UnpackPlace,
+    delete_after: bool,
+    target_folder: Option<String>,
+) -> EnqueueResult {
+    let path_bufs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    state.queue.enqueue_paths(
+        &path_bufs,
+        place,
+        delete_after,
+        target_folder
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from),
+    )
+}
+
+#[tauri::command]
+fn pause_job(state: State<'_, Arc<AppState>>, job_id: JobId) {
+    state.queue.pause_job(job_id);
+}
+
+#[tauri::command]
+fn resume_job(state: State<'_, Arc<AppState>>, job_id: JobId) {
+    state.queue.resume_job(job_id);
+}
+
+#[tauri::command]
+fn pause_all(state: State<'_, Arc<AppState>>) {
+    state.queue.pause_all();
+}
+
+#[tauri::command]
+fn resume_all(state: State<'_, Arc<AppState>>) {
+    state.queue.resume_all();
+}
+
+#[tauri::command]
+fn cancel_job(state: State<'_, Arc<AppState>>, job_id: JobId) {
+    state.queue.cancel_job(job_id);
+}
+
+#[tauri::command]
+fn retry_job(state: State<'_, Arc<AppState>>, job_id: JobId) {
+    state.queue.retry_job(job_id);
+}
+
+#[tauri::command]
+fn remove_job(state: State<'_, Arc<AppState>>, job_id: JobId) {
+    state.queue.remove_job(job_id);
+}
+
+#[tauri::command]
+fn clear_finished(state: State<'_, Arc<AppState>>) {
+    state.queue.clear_finished();
+}
+
+#[tauri::command]
+fn submit_password(
+    state: State<'_, Arc<AppState>>,
+    job_id: JobId,
+    password: String,
+    save_for_future: bool,
+) {
+    state
+        .queue
+        .submit_password(job_id, password, save_for_future);
+}
+
+#[tauri::command]
+fn resolve_conflict(
+    state: State<'_, Arc<AppState>>,
+    job_id: JobId,
+    action: Option<hodoku_core::unpack::ConflictAction>,
+    apply_to_all: bool,
+) {
+    let resolution = action.map(|action| ConflictResolution {
+        action,
+        apply_to_all,
+    });
+    state.queue.resolve_conflict(job_id, resolution);
+}
+
+#[tauri::command]
+fn get_settings(state: State<'_, Arc<AppState>>) -> Settings {
+    state.settings.get()
+}
+
+#[tauri::command]
+fn save_settings(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    backdrop: State<'_, appearance::BackdropState>,
+    settings: Settings,
+) -> Result<Settings, String> {
+    let saved = state.settings.save(settings).map_err(|e| e.to_string())?;
+    {
+        let mut vis = state
+            .visibility
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        vis.policy.set_show_after_secs(saved.show_window_after_secs);
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = appearance::apply_theme(&window, saved.appearance.theme);
+        backdrop.apply(&window, saved.appearance.backdrop);
+    }
+    Ok(saved)
+}
+
+#[tauri::command]
+fn get_passwords(state: State<'_, Arc<AppState>>) -> Result<PasswordsPayload, String> {
+    let passwords = state.passwords.list().map_err(|e| e.to_string())?;
+    Ok(PasswordsPayload {
+        passwords,
+        path: state.passwords.path().display().to_string(),
+    })
+}
+
+#[tauri::command]
+fn save_passwords(
+    state: State<'_, Arc<AppState>>,
+    base_snapshot: Vec<String>,
+    text: String,
+) -> Result<PasswordsPayload, String> {
+    let edited = parse_box_lines(&text);
+    let merged = state
+        .passwords
+        .replace_preserving_concurrent(&base_snapshot, &edited)
+        .map_err(|e| e.to_string())?;
+    Ok(PasswordsPayload {
+        passwords: merged,
+        path: state.passwords.path().display().to_string(),
+    })
+}
+
+#[tauri::command]
+fn open_path(app: AppHandle, path: String) -> Result<(), String> {
+    app.opener()
+        .open_path(path, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn open_data_folder(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    fs::create_dir_all(&state.data_folder).map_err(|e| e.to_string())?;
+    app.opener()
+        .open_path(state.data_folder.display().to_string(), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn open_passwords_folder(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    if let Some(parent) = state.passwords.path().parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        app.opener()
+            .open_path(parent.display().to_string(), None::<&str>)
+            .map_err(|e| e.to_string())
+    } else {
+        Err("couldn't locate passwords folder".to_owned())
+    }
+}
+
+fn configure_portable_if_marked(context: &mut tauri::Context) {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let Some(exe) = std::env::current_exe().ok() else {
+        return;
+    };
+    let Some(folder) = data_folder::portable_folder_of(&exe) else {
+        return;
+    };
+    context.config_mut().app.app_directories_override = Some(AppDirectoriesOverride::Root(
+        folder.join(data_folder::PORTABLE_DATA_FOLDER),
+    ));
+    data_folder::set_portable_folder(folder);
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let mut context = tauri::generate_context!();
+    configure_portable_if_marked(&mut context);
+
+    let initial_intent = args::parse_args(std::env::args().skip(1));
+    if matches!(initial_intent, LaunchIntent::QuitForPublish { .. }) {
+        return;
+    }
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, raw_args, _cwd| {
+            let intent = args::parse_args(raw_args.into_iter().skip(1));
+            if let Some(state) = app.try_state::<Arc<AppState>>() {
+                handle_intent(app, &state, intent);
+            }
+        }))
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
+                .build(),
+        )
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fuzen_title_bar::init())
+        .setup(move |app| {
+            let window = app
+                .get_webview_window("main")
+                .expect("tauri.conf.json defines main window");
+            let data_dir =
+                data_folder::resolve(cfg!(debug_assertions), app.path().app_local_data_dir().ok())
+                    .ok_or("couldn't determine Hodoku data folder")?;
+            fs::create_dir_all(&data_dir)?;
+
+            let settings = Arc::new(SettingsStore::open(data_dir.join("settings.json"))?);
+            let passwords = PasswordStore::open_default()?;
+            let current_settings = settings.get();
+
+            let backdrop = appearance::BackdropState::detect();
+            let _ = appearance::apply_theme(&window, current_settings.appearance.theme);
+            backdrop.apply(&window, current_settings.appearance.backdrop);
+            app.manage(backdrop);
+
+            let emitter_handle = app.handle().clone();
+            let queue = ExtractionQueue::open_default(Arc::new(move |event| {
+                let QueueEvent::Snapshot(snap) = event;
+                let _ = emitter_handle.emit(QUEUE_EVENT_NAME, snap);
+            }))?;
+
+            let launch_mode = match &initial_intent {
+                LaunchIntent::Manual => LaunchMode::Manual,
+                LaunchIntent::Stage { .. } => LaunchMode::Staged,
+                LaunchIntent::AutoExtract { .. } => LaunchMode::AutoExtract,
+                LaunchIntent::QuitForPublish { .. } => LaunchMode::Manual,
+            };
+
+            let state = Arc::new(AppState {
+                data_folder: data_dir,
+                settings,
+                passwords,
+                queue,
+                visibility: Mutex::new(VisibilityController::new(
+                    launch_mode,
+                    current_settings.show_window_after_secs,
+                )),
+            });
+            app.manage(Arc::clone(&state));
+
+            // Kick off initial work before the UI finishes painting!
+            handle_intent(app.handle(), &state, initial_intent.clone());
+            start_visibility_monitor(app.handle().clone());
+
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            app_info,
+            ui_ready,
+            mark_interacted,
+            queue_snapshot,
+            stage_archives,
+            remove_staged,
+            clear_staged,
+            extract_staged,
+            enqueue_archives,
+            pause_job,
+            resume_job,
+            pause_all,
+            resume_all,
+            cancel_job,
+            retry_job,
+            remove_job,
+            clear_finished,
+            submit_password,
+            resolve_conflict,
+            get_settings,
+            save_settings,
+            get_passwords,
+            save_passwords,
+            open_path,
+            open_data_folder,
+            open_passwords_folder,
+        ])
+        .build(context)
+        .expect("error while building Hodoku")
+        .run(|app, event| {
+            if let RunEvent::Exit = event
+                && let Some(state) = app.try_state::<Arc<AppState>>()
+            {
+                state.queue.shut_down();
+            }
+        });
+}

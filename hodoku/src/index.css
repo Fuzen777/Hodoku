@@ -1,0 +1,168 @@
+@import "tailwindcss";
+@import "@fuzen/ui/styles.css";
+
+@theme {
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+
+  --color-scrim: light-dark(rgb(0 0 0 / 0.52), rgb(0 0 0 / 0.65));
+  --color-page: light-dark(#f3f3f3, #111111);
+  --color-bg: light-dark(#f3f3f3, #202020);
+  --color-surface: light-dark(rgb(255 255 255 / 0.88), #171717);
+  --color-control: light-dark(rgb(0 0 0 / 0.05), #262626);
+  --color-control-hover: light-dark(rgb(0 0 0 / 0.09), #303030);
+  --color-active-fill: light-dark(rgb(0 0 0 / 0.12), #404040);
+  --color-line: light-dark(rgb(0 0 0 / 0.12), #404040);
+  --color-line-soft: light-dark(rgb(0 0 0 / 0.08), #2d2d2d);
+  --color-accent: light-dark(#6b3a8a, #c9a0e0);
+  --color-accent-fill: #7e4a9e;
+  --color-accent-fill-hover: #9058b3;
+  --color-on-accent: #ffffff;
+  --color-progress-fill: light-dark(#525252, #a1a1a1);
+
+  --color-fg: light-dark(#171717, #f5f5f5);
+  --color-fg-secondary: light-dark(#525252, #a1a1a1);
+  --color-fg-muted: light-dark(#737373, #737373);
+
+  --color-danger: light-dark(#b3261e, #ff6467);
+  --color-danger-fill: light-dark(rgb(179 38 30 / 0.12), rgb(251 44 54 / 0.2));
+  --color-danger-fill-hover: light-dark(rgb(179 38 30 / 0.2), rgb(251 44 54 / 0.3));
+  --color-danger-border: light-dark(rgb(179 38 30 / 0.3), rgb(251 44 54 / 0.3));
+  --color-warning: light-dark(#9a5b00, #ffb900);
+  --color-warning-fill: light-dark(rgb(154 91 0 / 0.1), rgb(255 185 0 / 0.15));
+  --color-warning-border: light-dark(rgb(154 91 0 / 0.28), rgb(255 185 0 / 0.3));
+  --color-success: light-dark(#0f7b0f, #05df72);
+  --color-success-fill: light-dark(rgb(15 123 15 / 0.1), rgb(5 223 114 / 0.15));
+  --color-success-border: light-dark(rgb(15 123 15 / 0.28), rgb(5 223 114 / 0.3));
+
+  --animate-indeterminate: indeterminate 1.4s ease-in-out infinite;
+  @keyframes indeterminate {
+    from {
+      translate: -100%;
+    }
+    to {
+      translate: 300%;
+    }
+  }
+}
+
+:root {
+  color-scheme: light dark;
+  --fui-font-sans: var(--font-sans);
+  --fui-font-mono: var(--font-mono);
+  --fui-page: var(--color-page);
+  --fui-surface: var(--color-surface);
+  --fui-control: var(--color-control);
+  --fui-control-hover: var(--color-control-hover);
+  --fui-active: var(--color-active-fill);
+  --fui-border: var(--color-line);
+  --fui-border-soft: var(--color-line-soft);
+  --fui-accent: var(--color-progress-fill);
+  --fui-fg: var(--color-fg);
+  --fui-fg-secondary: var(--color-fg-secondary);
+  --fui-fg-muted: var(--color-fg-muted);
+  --fui-sig-fill: var(--color-accent-fill);
+  --fui-sig-fill-hover: var(--color-accent-fill-hover);
+  --fui-sig-text: var(--color-accent);
+  --fui-on-sig: var(--color-on-accent);
+  --fui-error: var(--color-danger);
+  --fui-warning: var(--color-warning);
+  --fui-success: var(--color-success);
+  --fui-scrim: var(--color-scrim);
+  --fui-title-bar-height: 44px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="auto"] {
+  color-scheme: light dark;
+}
+
+:root[data-backdrop="solid"] body {
+  background-color: var(--color-page);
+}
+
+:root[data-backdrop="mica"],
+:root[data-backdrop="micaAlt"],
+:root[data-backdrop="acrylic"],
+:root[data-backdrop="acrylicAlt"] {
+  --color-page: transparent;
+  --color-surface: light-dark(rgb(255 255 255 / 0.65), rgb(255 255 255 / 0.04));
+  --color-control: light-dark(rgb(0 0 0 / 0.055), rgb(255 255 255 / 0.075));
+  --color-control-hover: light-dark(rgb(0 0 0 / 0.095), rgb(255 255 255 / 0.11));
+  --color-line: light-dark(rgb(0 0 0 / 0.12), rgb(255 255 255 / 0.14));
+}
+
+:root[data-backdrop="mica"] body,
+:root[data-backdrop="micaAlt"] body,
+:root[data-backdrop="acrylic"] body,
+:root[data-backdrop="acrylicAlt"] body {
+  background-color: transparent;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+.fui-theme-button {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--color-fg-secondary);
+}
+
+.fui-theme-button:focus-visible {
+  outline: 2px solid var(--color-accent-fill);
+  outline-offset: 2px;
+}
+
+/* Remove native browser number spinners */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+}
+
+/* Thin custom scrollbars (4 px) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--color-line);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-progress-fill);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

@@ -1,0 +1,128 @@
+export type UnpackPlace = "smart" | "archiveFolder" | "inPlace";
+export type ConflictAction = "replace" | "skip" | "keepBoth";
+export type Theme = "auto" | "light" | "dark";
+export type WindowBackdrop = "off" | "mica" | "micaAlt" | "acrylic" | "acrylicAlt";
+
+export interface BackdropSupport {
+  mica: boolean;
+  micaAlt: boolean;
+  acrylic: boolean;
+}
+
+export interface AppInfo {
+  version: string;
+  portable: boolean;
+  dataFolder: string;
+  passwordsFile: string;
+  backdropSupport: BackdropSupport;
+}
+
+export interface Settings {
+  defaultPlace: UnpackPlace;
+  defaultDelete: boolean;
+  showWindowAfterSecs: number;
+  appearance: {
+    theme: Theme;
+    backdrop: WindowBackdrop;
+  };
+  whatsNew: {
+    autoOpen: boolean;
+  };
+  lastRunVersion: string | null;
+}
+
+export interface PasswordsPayload {
+  passwords: string[];
+  path: string;
+}
+
+export interface Progress {
+  bytesDone: number;
+  bytesTotal: number;
+  filesDone: number;
+  filesTotal: number;
+}
+
+export interface ConflictInfo {
+  existingPath: string;
+  name: string;
+  incomingIsDir: boolean;
+  existingIsDir: boolean;
+}
+
+export interface UnpackProblem {
+  kind:
+    | "needsPassword"
+    | "wrongPassword"
+    | "missingPart"
+    | "damaged"
+    | "unsupported"
+    | "noRoom"
+    | "write";
+  tried?: number;
+  part?: string;
+  detail?: string;
+  drive?: string;
+  free?: number;
+  needed?: number;
+  path?: string;
+}
+
+export type JobStatus =
+  | { kind: "queued" }
+  | { kind: "extracting" }
+  | { kind: "paused" }
+  | { kind: "needsPassword"; wrongAttempts: number }
+  | { kind: "needsConflict"; conflict: ConflictInfo }
+  | {
+      kind: "done";
+      placed: string;
+      files: number;
+      bytes: number;
+      skipped: string[];
+      deleted: boolean;
+      passwordUsed: boolean;
+    }
+  | { kind: "failed"; problem: UnpackProblem; message: string }
+  | { kind: "cancelled" };
+
+export interface JobSnapshot {
+  id: number;
+  name: string;
+  archivePath: string;
+  partsCount: number;
+  format: string;
+  drive: string;
+  place: UnpackPlace;
+  deleteAfter: boolean;
+  targetFolder: string | null;
+  status: JobStatus;
+  progress: Progress;
+  bytesPerSec: number;
+  etaSeconds: number | null;
+  createdMs: number;
+}
+
+export interface StagedArchive {
+  archivePath: string;
+  name: string;
+  format: string;
+  partsCount: number;
+  sizeBytes: number;
+  folder: string;
+}
+
+export interface QueueSnapshot {
+  staged: StagedArchive[];
+  jobs: JobSnapshot[];
+}
+
+export interface StageResult {
+  added: number;
+  unsupported: string[];
+}
+
+export interface EnqueueResult {
+  jobIds: number[];
+  unsupported: string[];
+}

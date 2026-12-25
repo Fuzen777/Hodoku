@@ -19,6 +19,17 @@
 - Supports `Smart`, `Folder`, and `Here` placement modes, explicit conflict handling (`Replace` via Recycle Bin without merging, `Skip` preserving the archive, `Keep Both`, and `Apply to All`), pause/resume (including 7-Zip thread suspend/resume), cancellation, and byte + file progress reporting.
 - Windowless `hodoku` CLI (`extract`, `list`, `passwords`) with `--place`, `--output`, `--delete`, `--conflict`, `--password`, `--save-password`, `--json`, and distinct exit codes (`0`, `1`, `3`–`8`, `130`).
 
+## Extraction Window (v1)
+
+- Frameless Tauri 2 + React 19 window with shared `@fuzen/ui` title bar, Snap Layouts, theme switcher (Auto/Light/Dark), and Windows backdrop switcher (Off, Mica, Mica Alt, Acrylic, Acrylic Alt).
+- Single-instance handoff: archives opened or dropped join the same running instance.
+- Double-clicking or dropping archives stages them with `Smart` / `Folder` / `Here`, output folder picker, and `Delete Archive After Extracting` (moves to Recycle Bin only when nothing was skipped).
+- Per-drive extraction queue with live progress bars, speed, ETA, Pause/Resume, Cancel, Retry, and `Open Folder`.
+- Inline password prompt (parks the job so other queued archives continue, `"Save for Future"` checked by default) and inline conflict prompt (`Replace`, `Skip`, `Keep Both`, `"Apply to All"`).
+- Quick-job window suppression: right-click extractions start hidden with no white flash; fast jobs finish silently, longer jobs or prompts show the window (configurable `Show Window After` delay in Settings, default 3 s, 0 to always show), and clean auto-extract runs close after at least 1 s visible.
+- Settings view for extraction defaults, multiline shared passwords box (preserving concurrent saves), appearance, data folder shortcut, and What's New row.
+- Supports NSIS installer and portable mode (`.portable.txt` marker), plus `Scripts/Hodoku - Build-Portable.cmd` publishing to `D:\Apps\Fuzen\Hodoku`.
+
 ## Branding and App Icon
 
 - Murasaki purple signature color (`#7e4a9e` Fill, `#c9a0e0` Text), matching the shared Fuzen design reference.

@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "window-and-queue-extraction-window-v1",
+  "title": "Window and Queue: Extraction Window (v1)",
+  "steps": "0.1.3. 1. Run `Scripts\\Hodoku - Build-Portable.cmd` -> builds portable copy to `D:\\Apps\\Fuzen\\Hodoku` with `Hodoku.exe`, `cli\\hodoku.exe`, `resources\\7z`, and `.portable.txt`, and launches Hodoku cleanly. 2. Check frameless title bar, Snap Layouts on Maximize hover, and Theme/Backdrop switchers (Off, Mica, Mica Alt, Acrylic, Acrylic Alt) -> no white flash, smooth switching. 3. Drag-and-drop archives and double-click staging -> shows Smart/Folder/Here, Output Folder, and Delete switch without auto-extracting. 4. Run `Hodoku.exe --extract <small.zip>` vs `<large.zip>` -> small job finishes hidden; large job reveals window after `Show Window After` delay (default 3 s) and closes after completion. 5. Test password prompt (`Save for Future` ticked by default) and conflict prompt (`Replace`/`Skip`/`Keep Both` + `Apply to All`).",
+  "expected": "Window opens without white flash, staging and extraction work cleanly with Recycle Bin delete and inline prompts, quick jobs stay hidden, Snap Layouts and backdrops work, and portable build publishes to D:\\Apps\\Fuzen\\Hodoku.",
+  "tasks": [
+    "HODO-003"
+  ],
+  "runs": [
+    {
+      "id": "e741dc86-4824-4f73-bafa-b9cec7d9832c",
+      "result": "partial",
+      "evidence": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace passed (49 core + 1 CLI + 1 desktop tests), npm run check passed (tsc, eslint --max-warnings 0, 6/6 Vitest tests), and npm run build succeeded.",
+      "author": "Antigravity",
+      "author_type": "agent",
+      "ran_at": "2026-12-25T03:47:38Z"
+    }
+  ],
+  "created_at": "2026-12-25T03:47:38Z",
+  "updated_at": "2026-12-25T03:47:38Z"
+}

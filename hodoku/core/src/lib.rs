@@ -2,9 +2,14 @@
 
 pub mod atomic_file;
 pub mod cancel;
+pub mod data_folder;
 pub mod passwords;
 pub mod pause;
 pub mod process;
+pub mod queue;
 pub mod room;
+pub mod settings;
 pub mod sevenz_bin;
+pub mod system;
 pub mod unpack;
+pub mod window_delay;
