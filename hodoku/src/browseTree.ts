@@ -8,8 +8,14 @@ export interface BrowserRow {
   isSymlink: boolean;
   encrypted: boolean;
   size: number;
+  packedSize: number | null;
+  modifiedMs: number | null;
+  method: string | null;
+  crc: string | null;
   fileCount: number;
   entryIndex: number | null;
+  typeLabel: string;
+  typeGroup: string;
 }
 
 export interface BreadcrumbItem {
@@ -23,10 +29,123 @@ export interface SelectionSummary {
   totalBytes: number;
 }
 
+export type SortKey = "name" | "type" | "size" | "packed" | "modified";
+export type SortDir = "asc" | "desc";
+
+export interface RowGroup {
+  label: string;
+  rows: BrowserRow[];
+}
+
+export interface ArchiveFolderNode {
+  path: string;
+  name: string;
+  children: ArchiveFolderNode[];
+}
+
 const naturalCollator = new Intl.Collator(undefined, {
   numeric: true,
   sensitivity: "base",
 });
+
+const ARCHIVE_EXTS = new Set([
+  "zip",
+  "cbz",
+  "rar",
+  "cbr",
+  "7z",
+  "tar",
+  "gz",
+  "bz2",
+  "xz",
+  "zst",
+  "iso",
+  "cab",
+  "wim",
+  "tgz",
+]);
+const IMAGE_EXTS = new Set([
+  "png",
+  "jpg",
+  "jpeg",
+  "gif",
+  "webp",
+  "bmp",
+  "svg",
+  "ico",
+  "avif",
+  "tiff",
+]);
+const AUDIO_EXTS = new Set(["mp3", "flac", "wav", "ogg", "opus", "m4a", "aac", "wma"]);
+const VIDEO_EXTS = new Set(["mp4", "mkv", "avi", "mov", "webm", "wmv", "m4v"]);
+const DOC_EXTS = new Set([
+  "txt",
+  "md",
+  "log",
+  "pdf",
+  "doc",
+  "docx",
+  "rtf",
+  "csv",
+  "ini",
+  "cfg",
+  "toml",
+  "sha256",
+]);
+const CODE_EXTS = new Set([
+  "rs",
+  "ts",
+  "tsx",
+  "js",
+  "jsx",
+  "json",
+  "yaml",
+  "yml",
+  "html",
+  "css",
+  "py",
+  "ps1",
+  "sh",
+  "xml",
+  "sql",
+  "c",
+  "cpp",
+  "h",
+  "go",
+]);
+
+const GROUP_ORDER = [
+  "Folders",
+  "Archives",
+  "Videos",
+  "Images",
+  "Audio",
+  "Documents",
+  "Code",
+  "Other Files",
+];
+
+export function fileTypeInfo(
+  name: string,
+  isDir: boolean,
+  explicitFormat?: string,
+): { label: string; group: string } {
+  if (isDir) return { label: "Folder", group: "Folders" };
+  if (explicitFormat) {
+    return { label: `${explicitFormat} Archive`, group: "Archives" };
+  }
+  const dot = name.lastIndexOf(".");
+  const ext = dot === -1 ? "" : name.slice(dot + 1).toLowerCase();
+  if (!ext) return { label: "File", group: "Other Files" };
+  const upper = ext.toUpperCase();
+  if (ARCHIVE_EXTS.has(ext)) return { label: `${upper} Archive`, group: "Archives" };
+  if (VIDEO_EXTS.has(ext)) return { label: `${upper} Video`, group: "Videos" };
+  if (IMAGE_EXTS.has(ext)) return { label: `${upper} Image`, group: "Images" };
+  if (AUDIO_EXTS.has(ext)) return { label: `${upper} Audio`, group: "Audio" };
+  if (DOC_EXTS.has(ext)) return { label: `${upper} Document`, group: "Documents" };
+  if (CODE_EXTS.has(ext)) return { label: `${upper} Source`, group: "Code" };
+  return { label: `${upper} File`, group: "Other Files" };
+}
 
 export function normalizeArchivePath(raw: string): string {
   return raw
@@ -55,11 +174,143 @@ export function breadcrumbsFor(currentDir: string): BreadcrumbItem[] {
   return items;
 }
 
+export function splitWindowsPath(rawPath: string): BreadcrumbItem[] {
+  const cleaned = rawPath.replace(/\//g, "\\").replace(/\\+$/, "");
+  if (!cleaned) return [];
+  const driveMatch = /^([A-Za-z]:)(?:\\(.*))?$/.exec(cleaned);
+  if (driveMatch) {
+    const drive = driveMatch[1];
+    const items: BreadcrumbItem[] = [{ label: `${drive}\\`, path: `${drive}\\` }];
+    const rest = driveMatch[2];
+    if (rest) {
+      let acc = drive;
+      for (const seg of rest.split("\\").filter(Boolean)) {
+        acc = `${acc}\\${seg}`;
+        items.push({ label: seg, path: acc });
+      }
+    }
+    return items;
+  }
+  return [{ label: cleaned, path: cleaned }];
+}
+
 function compareRows(a: BrowserRow, b: BrowserRow): number {
   if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
   const byName = naturalCollator.compare(a.name, b.name);
   if (byName !== 0) return byName;
   return naturalCollator.compare(a.path, b.path);
+}
+
+export function sortRows<
+  T extends {
+    isDir: boolean;
+    name: string;
+    path: string;
+    typeLabel: string;
+    size: number;
+    packedSize: number | null;
+    modifiedMs: number | null;
+  },
+>(rows: readonly T[], sortKey: SortKey, sortDir: SortDir): T[] {
+  const factor = sortDir === "asc" ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+    let cmp = 0;
+    switch (sortKey) {
+      case "name":
+        cmp = naturalCollator.compare(a.name, b.name);
+        break;
+      case "type":
+        cmp = naturalCollator.compare(a.typeLabel, b.typeLabel);
+        break;
+      case "size":
+        cmp = a.size - b.size;
+        break;
+      case "packed":
+        cmp = (a.packedSize ?? -1) - (b.packedSize ?? -1);
+        break;
+      case "modified":
+        cmp = (a.modifiedMs ?? -1) - (b.modifiedMs ?? -1);
+        break;
+    }
+    if (cmp !== 0) return cmp * factor;
+    const byName = naturalCollator.compare(a.name, b.name);
+    if (byName !== 0) return byName;
+    return naturalCollator.compare(a.path, b.path);
+  });
+}
+
+export function groupRowsByType(rows: readonly BrowserRow[]): RowGroup[] {
+  const buckets = new Map<string, BrowserRow[]>();
+  for (const row of rows) {
+    const group = row.isDir ? "Folders" : row.typeGroup;
+    const list = buckets.get(group);
+    if (list) {
+      list.push(row);
+    } else {
+      buckets.set(group, [row]);
+    }
+  }
+  const ordered: RowGroup[] = [];
+  for (const label of GROUP_ORDER) {
+    const list = buckets.get(label);
+    if (list && list.length > 0) {
+      ordered.push({ label, rows: list });
+    }
+  }
+  for (const [label, list] of buckets) {
+    if (!GROUP_ORDER.includes(label) && list.length > 0) {
+      ordered.push({ label, rows: list });
+    }
+  }
+  return ordered;
+}
+
+export function buildArchiveFolderTree(entries: readonly ArchiveEntry[]): ArchiveFolderNode[] {
+  const nodeMap = new Map<string, ArchiveFolderNode>();
+  const roots: ArchiveFolderNode[] = [];
+
+  const ensureNode = (folderPath: string): ArchiveFolderNode => {
+    const existing = nodeMap.get(folderPath);
+    if (existing) return existing;
+    const slash = folderPath.lastIndexOf("/");
+    const name = slash === -1 ? folderPath : folderPath.slice(slash + 1);
+    const node: ArchiveFolderNode = { path: folderPath, name, children: [] };
+    nodeMap.set(folderPath, node);
+    if (slash === -1) {
+      roots.push(node);
+    } else {
+      const parent = ensureNode(folderPath.slice(0, slash));
+      parent.children.push(node);
+    }
+    return node;
+  };
+
+  for (const entry of entries) {
+    const norm = normalizeArchivePath(entry.path);
+    if (!norm) continue;
+    const dirPart = entry.isDir
+      ? norm
+      : norm.includes("/")
+        ? norm.slice(0, norm.lastIndexOf("/"))
+        : "";
+    if (!dirPart) continue;
+    const segments = dirPart.split("/");
+    let acc = "";
+    for (const seg of segments) {
+      acc = acc ? `${acc}/${seg}` : seg;
+      ensureNode(acc);
+    }
+  }
+
+  const sortRecursive = (list: ArchiveFolderNode[]) => {
+    list.sort((a, b) => naturalCollator.compare(a.name, b.name));
+    for (const node of list) {
+      sortRecursive(node.children);
+    }
+  };
+  sortRecursive(roots);
+  return roots;
 }
 
 function folderPrefix(dir: string): string {
@@ -76,12 +327,28 @@ export function buildBrowserRows(
   const basePrefix = folderPrefix(baseDir);
   const trimmedFilter = filterQuery.trim().toLowerCase();
 
-  // Track virtual/explicit folders and aggregate recursive file count + byte size.
-  const folderStats = new Map<string, { size: number; fileCount: number; encrypted: boolean }>();
+  const folderStats = new Map<
+    string,
+    {
+      size: number;
+      packedSize: number;
+      hasPacked: boolean;
+      modifiedMs: number | null;
+      fileCount: number;
+      encrypted: boolean;
+    }
+  >();
   const ensureFolder = (folderPath: string) => {
     let existing = folderStats.get(folderPath);
     if (!existing) {
-      existing = { size: 0, fileCount: 0, encrypted: false };
+      existing = {
+        size: 0,
+        packedSize: 0,
+        hasPacked: false,
+        modifiedMs: null,
+        fileCount: 0,
+        encrypted: false,
+      };
       folderStats.set(folderPath, existing);
     }
     return existing;
@@ -91,6 +358,10 @@ export function buildBrowserRows(
     path: string;
     name: string;
     size: number;
+    packedSize: number | null;
+    modifiedMs: number | null;
+    method: string | null;
+    crc: string | null;
     isSymlink: boolean;
     encrypted: boolean;
     index: number;
@@ -106,7 +377,10 @@ export function buildBrowserRows(
       let acc = "";
       for (const seg of segments) {
         acc = acc ? `${acc}/${seg}` : seg;
-        ensureFolder(acc);
+        const stats = ensureFolder(acc);
+        if (entry.modifiedMs !== undefined && acc === norm) {
+          stats.modifiedMs = entry.modifiedMs;
+        }
       }
       continue;
     }
@@ -117,6 +391,10 @@ export function buildBrowserRows(
       path: norm,
       name,
       size: entry.size,
+      packedSize: entry.packedSize ?? null,
+      modifiedMs: entry.modifiedMs ?? null,
+      method: entry.method ?? null,
+      crc: entry.crc ?? null,
       isSymlink: entry.isSymlink,
       encrypted: entry.encrypted,
       index: entry.index,
@@ -131,6 +409,16 @@ export function buildBrowserRows(
         if (!entry.isSymlink) {
           stats.fileCount += 1;
           stats.size += entry.size;
+          if (entry.packedSize !== undefined) {
+            stats.packedSize += entry.packedSize;
+            stats.hasPacked = true;
+          }
+        }
+        if (entry.modifiedMs !== undefined) {
+          stats.modifiedMs =
+            stats.modifiedMs === null
+              ? entry.modifiedMs
+              : Math.max(stats.modifiedMs, entry.modifiedMs);
         }
         if (entry.encrypted) {
           stats.encrypted = true;
@@ -141,25 +429,58 @@ export function buildBrowserRows(
 
   const rows: BrowserRow[] = [];
 
+  const pushFolder = (folderPath: string, name: string, parentHint: string | null) => {
+    const stats = folderStats.get(folderPath)!;
+    const type = fileTypeInfo(name, true);
+    rows.push({
+      path: folderPath,
+      name,
+      parentHint,
+      isDir: true,
+      isSymlink: false,
+      encrypted: stats.encrypted,
+      size: stats.size,
+      packedSize: stats.hasPacked ? stats.packedSize : null,
+      modifiedMs: stats.modifiedMs,
+      method: null,
+      crc: null,
+      fileCount: stats.fileCount,
+      entryIndex: null,
+      typeLabel: type.label,
+      typeGroup: type.group,
+    });
+  };
+
+  const pushFile = (file: NormalizedFile, parentHint: string | null) => {
+    const type = fileTypeInfo(file.name, false);
+    rows.push({
+      path: file.path,
+      name: file.name,
+      parentHint,
+      isDir: false,
+      isSymlink: file.isSymlink,
+      encrypted: file.encrypted,
+      size: file.size,
+      packedSize: file.packedSize,
+      modifiedMs: file.modifiedMs,
+      method: file.method,
+      crc: file.crc,
+      fileCount: file.isSymlink ? 0 : 1,
+      entryIndex: file.index,
+      typeLabel: type.label,
+      typeGroup: type.group,
+    });
+  };
+
   if (trimmedFilter.length > 0) {
-    for (const [folderPath, stats] of folderStats) {
+    for (const folderPath of folderStats.keys()) {
       if (basePrefix && !folderPath.startsWith(basePrefix)) continue;
       if (folderPath === baseDir) continue;
       const rel = basePrefix ? folderPath.slice(basePrefix.length) : folderPath;
       const slash = rel.lastIndexOf("/");
       const name = slash === -1 ? rel : rel.slice(slash + 1);
       if (!name.toLowerCase().includes(trimmedFilter)) continue;
-      rows.push({
-        path: folderPath,
-        name,
-        parentHint: slash === -1 ? null : rel.slice(0, slash),
-        isDir: true,
-        isSymlink: false,
-        encrypted: stats.encrypted,
-        size: stats.size,
-        fileCount: stats.fileCount,
-        entryIndex: null,
-      });
+      pushFolder(folderPath, name, slash === -1 ? null : rel.slice(0, slash));
     }
 
     for (const file of allFiles) {
@@ -172,56 +493,25 @@ export function buildBrowserRows(
       ) {
         continue;
       }
-      rows.push({
-        path: file.path,
-        name: file.name,
-        parentHint: slash === -1 ? null : rel.slice(0, slash),
-        isDir: false,
-        isSymlink: file.isSymlink,
-        encrypted: file.encrypted,
-        size: file.size,
-        fileCount: file.isSymlink ? 0 : 1,
-        entryIndex: file.index,
-      });
+      pushFile(file, slash === -1 ? null : rel.slice(0, slash));
     }
 
     return rows.sort(compareRows);
   }
 
-  // Non-filtered direct children of `baseDir`.
-  for (const [folderPath, stats] of folderStats) {
+  for (const folderPath of folderStats.keys()) {
     if (basePrefix && !folderPath.startsWith(basePrefix)) continue;
     if (folderPath === baseDir) continue;
     const rel = basePrefix ? folderPath.slice(basePrefix.length) : folderPath;
     if (rel.includes("/")) continue;
-    rows.push({
-      path: folderPath,
-      name: rel,
-      parentHint: null,
-      isDir: true,
-      isSymlink: false,
-      encrypted: stats.encrypted,
-      size: stats.size,
-      fileCount: stats.fileCount,
-      entryIndex: null,
-    });
+    pushFolder(folderPath, rel, null);
   }
 
   for (const file of allFiles) {
     if (basePrefix && !file.path.startsWith(basePrefix)) continue;
     const rel = basePrefix ? file.path.slice(basePrefix.length) : file.path;
     if (rel.includes("/")) continue;
-    rows.push({
-      path: file.path,
-      name: rel,
-      parentHint: null,
-      isDir: false,
-      isSymlink: file.isSymlink,
-      encrypted: file.encrypted,
-      size: file.size,
-      fileCount: file.isSymlink ? 0 : 1,
-      entryIndex: file.index,
-    });
+    pushFile(file, null);
   }
 
   return rows.sort(compareRows);

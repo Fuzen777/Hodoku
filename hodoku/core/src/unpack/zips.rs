@@ -17,7 +17,7 @@ use zip::result::ZipError;
 
 use super::clutter;
 use super::encoding::{decode_zip_name, detect_zip_encoding};
-use super::files::{Output, from_local_time, safe_relative};
+use super::files::{Output, from_local_time, safe_relative, system_time_to_ms};
 use super::joined::Joined;
 use super::{ArchiveEntry, Failure, Listing, Progress};
 
@@ -112,6 +112,22 @@ pub(crate) fn list_entries_raw(parts: &[&Path]) -> Result<(Vec<ArchiveEntry>, bo
             .map_err(failure)?;
         let path = resolved_entry_name(entry.name_raw(), &zip_name, legacy_encoding);
         let size = entry.size();
+        let packed_size = (!is_dir).then(|| entry.compressed_size());
+        let modified_ms = entry
+            .last_modified()
+            .and_then(|date| {
+                from_local_time(
+                    date.year(),
+                    u16::from(date.month()),
+                    u16::from(date.day()),
+                    u16::from(date.hour()),
+                    u16::from(date.minute()),
+                    u16::from(date.second()),
+                )
+            })
+            .and_then(system_time_to_ms);
+        let method = Some(zip_method_label(entry.compression()));
+        let crc = (!is_dir).then(|| format!("{:08X}", entry.crc32()));
         if !is_dir && !is_symlink && encrypted {
             has_encrypted = true;
         }
@@ -124,6 +140,10 @@ pub(crate) fn list_entries_raw(parts: &[&Path]) -> Result<(Vec<ArchiveEntry>, bo
             is_dir,
             is_symlink,
             encrypted,
+            packed_size,
+            modified_ms,
+            method,
+            crc,
         });
     }
 
@@ -649,6 +669,21 @@ fn unpack_with_threshold(
         shared_files.load(Ordering::Relaxed),
     );
     Ok(())
+}
+
+fn zip_method_label(method: zip::CompressionMethod) -> String {
+    use zip::CompressionMethod;
+    match method {
+        CompressionMethod::Stored => "Store".to_owned(),
+        CompressionMethod::Deflated => "Deflate".to_owned(),
+        CompressionMethod::Deflate64 => "Deflate64".to_owned(),
+        CompressionMethod::Bzip2 => "BZip2".to_owned(),
+        CompressionMethod::Aes => "AES".to_owned(),
+        CompressionMethod::Lzma => "LZMA".to_owned(),
+        CompressionMethod::Xz => "XZ".to_owned(),
+        CompressionMethod::Ppmd => "PPMd".to_owned(),
+        other => other.to_string(),
+    }
 }
 
 fn failure(error: ZipError) -> Failure {

@@ -17,6 +17,247 @@ use crate::unpack::{
     WorkDirGuard, clutter, files, rar, sevenz_cli, zips,
 };
 
+/// Sidebar location category in the Explorer-style Browse page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FsPlaceKind {
+    QuickAccess,
+    Drive,
+}
+
+/// A quick-access folder or mounted drive displayed in the Browse sidebar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FsPlace {
+    pub label: String,
+    pub path: String,
+    pub kind: FsPlaceKind,
+}
+
+/// Entry kind returned by filtered Windows directory listing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FsEntryKind {
+    Folder,
+    Archive,
+}
+
+/// A visible folder or supported archive (with split parts collapsed into one row).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FsEntry {
+    pub name: String,
+    pub path: String,
+    pub kind: FsEntryKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+    pub parts_count: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified_ms: Option<i64>,
+}
+
+/// Filtered directory contents showing only subdirectories and supported archives.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectoryListing {
+    pub path: String,
+    pub parent: Option<String>,
+    pub entries: Vec<FsEntry>,
+}
+
+const IGNORED_SYSTEM_FOLDERS: &[&str] = &[
+    "$recycle.bin",
+    "system volume information",
+    "$sysreset",
+    "recovery",
+    "config.msi",
+    "msocache",
+];
+
+fn is_ignored_folder(name: &str, path: &Path) -> bool {
+    let lower = name.to_ascii_lowercase();
+    if lower.starts_with(".hodoku-work-")
+        || IGNORED_SYSTEM_FOLDERS.iter().any(|&skip| skip == lower)
+    {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_SYSTEM;
+        if let Ok(meta) = fs::metadata(path)
+            && (meta.file_attributes() & FILE_ATTRIBUTE_SYSTEM) != 0
+        {
+            return true;
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = path;
+    false
+}
+
+/// Lists quick-access user folders (`Desktop`, `Downloads`, `Documents`) and mounted drives.
+pub fn list_places() -> Vec<FsPlace> {
+    let mut places = Vec::new();
+    if let Some(home) = dirs::home_dir() {
+        for name in ["Desktop", "Downloads", "Documents"] {
+            let candidate = home.join(name);
+            if candidate.is_dir() {
+                places.push(FsPlace {
+                    label: name.to_owned(),
+                    path: candidate.display().to_string(),
+                    kind: FsPlaceKind::QuickAccess,
+                });
+            }
+        }
+    }
+    places.extend(list_drives());
+    places
+}
+
+#[cfg(windows)]
+fn list_drives() -> Vec<FsPlace> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{GetLogicalDrives, GetVolumeInformationW};
+
+    // SAFETY: `GetLogicalDrives` takes no arguments and returns a bitmask of drives A..Z.
+    let mask = unsafe { GetLogicalDrives() };
+    let mut drives = Vec::new();
+    for idx in 0..26_u32 {
+        if (mask & (1_u32 << idx)) == 0 {
+            continue;
+        }
+        let letter = (b'A' + idx as u8) as char;
+        let root = format!(r"{letter}:\");
+        let wide_root: Vec<u16> = std::ffi::OsStr::new(&root)
+            .encode_wide()
+            .chain([0])
+            .collect();
+        let mut vol_name = [0_u16; 261];
+        // SAFETY: buffers are valid stack arrays sized to `vol_name.len()`.
+        let ok = unsafe {
+            GetVolumeInformationW(
+                wide_root.as_ptr(),
+                vol_name.as_mut_ptr(),
+                vol_name.len() as u32,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        let label = if ok != 0 {
+            let end = vol_name
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(vol_name.len());
+            let name = String::from_utf16_lossy(&vol_name[..end]);
+            let trimmed = name.trim();
+            if trimmed.is_empty() {
+                format!("Local Disk ({letter}:)")
+            } else {
+                format!("{trimmed} ({letter}:)")
+            }
+        } else {
+            format!("Local Disk ({letter}:)")
+        };
+        drives.push(FsPlace {
+            label,
+            path: root,
+            kind: FsPlaceKind::Drive,
+        });
+    }
+    drives
+}
+
+#[cfg(not(windows))]
+fn list_drives() -> Vec<FsPlace> {
+    Vec::new()
+}
+
+/// Lists subdirectories and supported archive sets inside `dir`, hiding non-archive files and
+/// Windows system folders. Split archives are collapsed into a single entry.
+pub fn list_directory_filtered(dir: &Path) -> Result<DirectoryListing, String> {
+    let canonical = if dir.as_os_str().is_empty() {
+        return Err("Folder path is empty.".to_owned());
+    } else {
+        dir.to_path_buf()
+    };
+    let reader = fs::read_dir(&canonical).map_err(|err| format!("Couldn't read folder: {err}"))?;
+
+    let mut folders = Vec::new();
+    let mut archive_paths = Vec::new();
+
+    for item in reader.flatten() {
+        let path = item.path();
+        let name = item.file_name().to_string_lossy().into_owned();
+        let Ok(file_type) = item.file_type() else {
+            continue;
+        };
+        let is_dir = file_type.is_dir() || (file_type.is_symlink() && path.is_dir());
+        if is_dir {
+            if is_ignored_folder(&name, &path) {
+                continue;
+            }
+            let modified_ms = fs::metadata(&path)
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(files::system_time_to_ms);
+            folders.push(FsEntry {
+                name,
+                path: path.display().to_string(),
+                kind: FsEntryKind::Folder,
+                format: None,
+                parts_count: 0,
+                size_bytes: None,
+                modified_ms,
+            });
+        } else if unpack::is_supported_archive_path(&path) {
+            archive_paths.push(path);
+        }
+    }
+
+    let mut archives = Vec::new();
+    for set in unpack::sets_among(&archive_paths) {
+        let first = primary_archive_path(&set);
+        let size_bytes: u64 = set
+            .parts()
+            .map(|part| fs::metadata(part).map_or(0, |meta| meta.len()))
+            .sum();
+        let modified_ms = fs::metadata(&first)
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(files::system_time_to_ms);
+        archives.push(FsEntry {
+            name: set.name(),
+            path: first.display().to_string(),
+            kind: FsEntryKind::Archive,
+            format: Some(set.format.label().to_owned()),
+            parts_count: set.parts().count(),
+            size_bytes: Some(size_bytes),
+            modified_ms,
+        });
+    }
+
+    folders.sort_by_key(|entry| entry.name.to_lowercase());
+    archives.sort_by_key(|entry| entry.name.to_lowercase());
+    folders.extend(archives);
+
+    let parent = canonical
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|p| p.display().to_string());
+
+    Ok(DirectoryListing {
+        path: canonical.display().to_string(),
+        parent,
+        entries: folders,
+    })
+}
+
 /// Manages the per-process temporary directory holding files opened from the Archive Browser
 /// and cached inner `.tar` streams for compressed tarballs. Cleaned up on exit.
 #[derive(Debug, Clone)]
@@ -645,6 +886,10 @@ mod tests {
                 is_dir: false,
                 is_symlink: false,
                 encrypted: false,
+                packed_size: None,
+                modified_ms: None,
+                method: None,
+                crc: None,
             },
             ArchiveEntry {
                 index: 1,
@@ -653,6 +898,10 @@ mod tests {
                 is_dir: false,
                 is_symlink: false,
                 encrypted: false,
+                packed_size: None,
+                modified_ms: None,
+                method: None,
+                crc: None,
             },
             ArchiveEntry {
                 index: 2,
@@ -661,6 +910,10 @@ mod tests {
                 is_dir: false,
                 is_symlink: false,
                 encrypted: false,
+                packed_size: None,
+                modified_ms: None,
+                method: None,
+                crc: None,
             },
             ArchiveEntry {
                 index: 3,
@@ -669,6 +922,10 @@ mod tests {
                 is_dir: false,
                 is_symlink: true,
                 encrypted: false,
+                packed_size: None,
+                modified_ms: None,
+                method: None,
+                crc: None,
             },
             ArchiveEntry {
                 index: 4,
@@ -677,6 +934,10 @@ mod tests {
                 is_dir: false,
                 is_symlink: false,
                 encrypted: false,
+                packed_size: None,
+                modified_ms: None,
+                method: None,
+                crc: None,
             },
         ];
 
@@ -982,5 +1243,33 @@ mod tests {
 
         // Suppress unused import warning on `UnpackPlace`.
         let _ = UnpackPlace::InPlace;
+    }
+
+    #[test]
+    fn list_directory_filtered_hides_non_archives_and_collapses_split_sets() {
+        let dir = TempDir::new().unwrap();
+        fs::create_dir(dir.path().join("Photos")).unwrap();
+        fs::create_dir(dir.path().join(".hodoku-work-123")).unwrap();
+        fs::write(dir.path().join("notes.txt"), b"ignore").unwrap();
+        fs::write(dir.path().join("installer.exe"), b"ignore").unwrap();
+        fs::write(dir.path().join("Single.zip"), b"z").unwrap();
+        fs::write(dir.path().join("Movie.part1.rar"), b"11").unwrap();
+        fs::write(dir.path().join("Movie.part2.rar"), b"222").unwrap();
+
+        let listing = list_directory_filtered(dir.path()).unwrap();
+        let names: Vec<(&str, FsEntryKind, usize)> = listing
+            .entries
+            .iter()
+            .map(|e| (e.name.as_str(), e.kind, e.parts_count))
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                ("Photos", FsEntryKind::Folder, 0),
+                ("Movie.part1.rar", FsEntryKind::Archive, 2),
+                ("Single.zip", FsEntryKind::Archive, 1),
+            ]
+        );
+        assert_eq!(listing.entries[1].size_bytes, Some(5));
     }
 }

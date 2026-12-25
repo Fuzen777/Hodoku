@@ -12,7 +12,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use args::{LaunchIntent, StartupIntentBuffer};
-use hodoku_core::browse::{self, BrowseArchiveInfo, InspectOutcome, ViewTempSession};
+use hodoku_core::browse::{
+    self, BrowseArchiveInfo, DirectoryListing, FsPlace, InspectOutcome, ViewTempSession,
+};
 use hodoku_core::cancel::CancelToken;
 use hodoku_core::context_menu::{self, ContextMenuStatus, WindowsRegistry};
 use hodoku_core::data_folder;
@@ -1220,6 +1222,27 @@ fn extract_archive_entries(
 }
 
 #[tauri::command]
+async fn list_browse_places() -> Result<Vec<FsPlace>, String> {
+    tauri::async_runtime::spawn_blocking(browse::list_places)
+        .await
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+async fn list_browse_directory(path: String) -> Result<DirectoryListing, String> {
+    tauri::async_runtime::spawn_blocking(move || browse::list_directory_filtered(Path::new(&path)))
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+fn reveal_in_explorer(app: AppHandle, path: String) -> Result<(), String> {
+    app.opener()
+        .reveal_item_in_dir(&path)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn open_path(app: AppHandle, path: String) -> Result<(), String> {
     app.opener()
         .open_path(path, None::<&str>)
@@ -1441,6 +1464,9 @@ pub fn run() {
             browse_archive,
             open_archive_entry,
             extract_archive_entries,
+            list_browse_places,
+            list_browse_directory,
+            reveal_in_explorer,
             open_path,
             open_data_folder,
             open_passwords_folder,

@@ -7,8 +7,10 @@ import type {
   BrowseArchiveResponse,
   ConflictAction,
   ContextMenuStatus,
+  DirectoryListing,
   DroppedPathsInfo,
   EnqueueResult,
+  FsPlace,
   OpenEntryResponse,
   PasswordsPayload,
   QueueSnapshot,
@@ -22,7 +24,7 @@ export function isTauri(): boolean {
 }
 
 const DEFAULT_APP_INFO: AppInfo = {
-  version: "0.1.20",
+  version: "0.1.21",
   portable: false,
   dataFolder: "C:\\Users\\Demo\\AppData\\Local\\Hodoku",
   passwordsFile: "C:\\Users\\Demo\\AppData\\Local\\Hodoku\\archive-passwords.txt",
@@ -249,6 +251,20 @@ export const api = {
       stripPrefix,
       targetFolder,
     });
+  },
+  async listBrowsePlaces(): Promise<FsPlace[]> {
+    if (!isTauri()) return [];
+    return invoke<FsPlace[]>("list_browse_places");
+  },
+  async listBrowseDirectory(path: string): Promise<DirectoryListing> {
+    if (!isTauri()) {
+      return { path, parent: null, entries: [] };
+    }
+    return invoke<DirectoryListing>("list_browse_directory", { path });
+  },
+  async revealInExplorer(path: string): Promise<void> {
+    if (!isTauri()) return;
+    await invoke("reveal_in_explorer", { path });
   },
   async openPath(path: string): Promise<void> {
     if (!isTauri()) return;

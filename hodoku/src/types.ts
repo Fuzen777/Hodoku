@@ -181,6 +181,36 @@ export interface ArchiveEntry {
   isDir: boolean;
   isSymlink: boolean;
   encrypted: boolean;
+  packedSize?: number;
+  modifiedMs?: number;
+  method?: string;
+  crc?: string;
+}
+
+export type FsPlaceKind = "quickAccess" | "drive";
+
+export interface FsPlace {
+  label: string;
+  path: string;
+  kind: FsPlaceKind;
+}
+
+export type FsEntryKind = "folder" | "archive";
+
+export interface FsEntry {
+  name: string;
+  path: string;
+  kind: FsEntryKind;
+  format?: string;
+  partsCount: number;
+  sizeBytes?: number;
+  modifiedMs?: number;
+}
+
+export interface DirectoryListing {
+  path: string;
+  parent: string | null;
+  entries: FsEntry[];
 }
 
 export interface BrowseArchiveInfo {

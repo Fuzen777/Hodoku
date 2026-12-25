@@ -610,6 +610,17 @@ pub fn recycle(paths: &[&Path]) -> io::Result<()> {
     Ok(())
 }
 
+/// Converts `SystemTime` to signed Unix epoch milliseconds (`None` if out of `i64` range).
+pub(crate) fn system_time_to_ms(time: SystemTime) -> Option<i64> {
+    match time.duration_since(SystemTime::UNIX_EPOCH) {
+        Ok(dur) => i64::try_from(dur.as_millis()).ok(),
+        Err(err) => {
+            let ms = i64::try_from(err.duration().as_millis()).ok()?;
+            ms.checked_neg()
+        }
+    }
+}
+
 /// Converts Windows FILETIME (100 ns ticks since 1601-01-01 UTC) to `SystemTime`.
 pub(crate) fn from_file_time(ticks: u64) -> Option<SystemTime> {
     const TO_1970: u64 = 11_644_473_600;

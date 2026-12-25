@@ -92,6 +92,14 @@ pub struct ArchiveEntry {
     pub is_symlink: bool,
     #[serde(default)]
     pub encrypted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub packed_size: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crc: Option<String>,
 }
 
 /// Archive directory listing plus which candidate password (1-based) opened it, if any.

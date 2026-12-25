@@ -343,103 +343,115 @@ fn map_run_error(error: RunError) -> Failure {
     }
 }
 
-/// Parses `7z l -ba -slt` output into structured entries plus whether any entry is encrypted.
-pub(super) fn parse_slt_entries(output: &str) -> (Vec<ArchiveEntry>, bool) {
-    let mut entries = Vec::new();
-    let mut has_encrypted = false;
+#[derive(Default)]
+struct SltBlock {
+    path: Option<String>,
+    size: u64,
+    packed_size: Option<u64>,
+    modified_ms: Option<i64>,
+    method: Option<String>,
+    crc: Option<String>,
+    is_dir: bool,
+    is_symlink: bool,
+    encrypted: bool,
+}
 
-    let mut path: Option<String> = None;
-    let mut size: u64 = 0;
-    let mut is_dir = false;
-    let mut is_symlink = false;
-    let mut encrypted = false;
-
-    let flush = |entries: &mut Vec<ArchiveEntry>,
-                 has_encrypted: &mut bool,
-                 path: &mut Option<String>,
-                 size: &mut u64,
-                 is_dir: &mut bool,
-                 is_symlink: &mut bool,
-                 encrypted: &mut bool| {
-        if let Some(entry_path) = path.take() {
-            if *encrypted {
+impl SltBlock {
+    fn flush_into(self, entries: &mut Vec<ArchiveEntry>, has_encrypted: &mut bool) {
+        if let Some(entry_path) = self.path {
+            if self.encrypted {
                 *has_encrypted = true;
             }
             let index = entries.len() as u32;
             entries.push(ArchiveEntry {
                 index,
                 path: entry_path,
-                size: *size,
-                is_dir: *is_dir,
-                is_symlink: *is_symlink,
-                encrypted: *encrypted,
+                size: self.size,
+                is_dir: self.is_dir,
+                is_symlink: self.is_symlink,
+                encrypted: self.encrypted,
+                packed_size: if self.is_dir { None } else { self.packed_size },
+                modified_ms: self.modified_ms,
+                method: self.method,
+                crc: if self.is_dir { None } else { self.crc },
             });
         }
-        *size = 0;
-        *is_dir = false;
-        *is_symlink = false;
-        *encrypted = false;
-    };
+    }
+}
+
+/// Parses `7z l -ba -slt` Modified timestamps (`YYYY-MM-DD HH:MM:SS[.fff]`).
+fn parse_7z_modified_ms(raw: &str) -> Option<i64> {
+    let trimmed = raw.trim();
+    let (date_part, time_part) = trimmed.split_once(' ')?;
+    let mut date_it = date_part.split('-');
+    let year: u16 = date_it.next()?.parse().ok()?;
+    let month: u16 = date_it.next()?.parse().ok()?;
+    let day: u16 = date_it.next()?.parse().ok()?;
+    let time_whole = time_part.split('.').next()?;
+    let mut time_it = time_whole.split(':');
+    let hour: u16 = time_it.next()?.parse().ok()?;
+    let minute: u16 = time_it.next()?.parse().ok()?;
+    let second: u16 = time_it.next()?.parse().ok()?;
+    files::from_local_time(year, month, day, hour, minute, second)
+        .and_then(files::system_time_to_ms)
+}
+
+/// Parses `7z l -ba -slt` output into structured entries plus whether any entry is encrypted.
+pub(super) fn parse_slt_entries(output: &str) -> (Vec<ArchiveEntry>, bool) {
+    let mut entries = Vec::new();
+    let mut has_encrypted = false;
+    let mut block = SltBlock::default();
 
     for raw_line in output.lines() {
         let line = raw_line.trim_end_matches('\r');
         if line.is_empty() {
-            flush(
-                &mut entries,
-                &mut has_encrypted,
-                &mut path,
-                &mut size,
-                &mut is_dir,
-                &mut is_symlink,
-                &mut encrypted,
-            );
+            std::mem::take(&mut block).flush_into(&mut entries, &mut has_encrypted);
             continue;
         }
         if let Some(val) = line.strip_prefix("Path = ") {
-            if path.is_some() {
-                flush(
-                    &mut entries,
-                    &mut has_encrypted,
-                    &mut path,
-                    &mut size,
-                    &mut is_dir,
-                    &mut is_symlink,
-                    &mut encrypted,
-                );
+            if block.path.is_some() {
+                std::mem::take(&mut block).flush_into(&mut entries, &mut has_encrypted);
             }
-            path = Some(val.replace('\\', "/"));
-        } else if path.is_some() {
+            block.path = Some(val.replace('\\', "/"));
+        } else if block.path.is_some() {
             if let Some(val) = line.strip_prefix("Size = ") {
                 if let Ok(parsed) = val.trim().parse::<u64>() {
-                    size = parsed;
+                    block.size = parsed;
+                }
+            } else if let Some(val) = line.strip_prefix("Packed Size = ") {
+                if let Ok(parsed) = val.trim().parse::<u64>() {
+                    block.packed_size = Some(parsed);
+                }
+            } else if let Some(val) = line.strip_prefix("Modified = ") {
+                block.modified_ms = parse_7z_modified_ms(val);
+            } else if let Some(val) = line.strip_prefix("Method = ") {
+                let m = val.trim();
+                if !m.is_empty() {
+                    block.method = Some(m.to_owned());
+                }
+            } else if let Some(val) = line.strip_prefix("CRC = ") {
+                let c = val.trim();
+                if !c.is_empty() {
+                    block.crc = Some(c.to_ascii_uppercase());
                 }
             } else if line.trim() == "Folder = +" {
-                is_dir = true;
+                block.is_dir = true;
             } else if let Some(val) = line.strip_prefix("Attributes = ") {
                 let first_token = val.split(' ').next().unwrap_or_default();
                 if first_token.contains('D') {
-                    is_dir = true;
+                    block.is_dir = true;
                 }
             } else if line.trim() == "Encrypted = +" {
-                encrypted = true;
+                block.encrypted = true;
             } else if let Some(val) = line.strip_prefix("Symbolic Link = ")
                 && !val.trim().is_empty()
             {
-                is_symlink = true;
+                block.is_symlink = true;
             }
         }
     }
 
-    flush(
-        &mut entries,
-        &mut has_encrypted,
-        &mut path,
-        &mut size,
-        &mut is_dir,
-        &mut is_symlink,
-        &mut encrypted,
-    );
-
+    block.flush_into(&mut entries, &mut has_encrypted);
     (entries, has_encrypted)
 }
 
@@ -557,6 +569,10 @@ Attributes = D
 
 Path = folder\\hello.txt
 Size = 1234
+Packed Size = 567
+Modified = 2026-12-20 14:15:30
+Method = LZMA2:16
+CRC = deadbeef
 Folder = -
 Encrypted = +
 Attributes = A
@@ -571,6 +587,10 @@ Symbolic Link = target
         assert!(entries[0].is_dir);
         assert_eq!(entries[1].path, "folder/hello.txt");
         assert_eq!(entries[1].size, 1234);
+        assert_eq!(entries[1].packed_size, Some(567));
+        assert!(entries[1].modified_ms.is_some());
+        assert_eq!(entries[1].method.as_deref(), Some("LZMA2:16"));
+        assert_eq!(entries[1].crc.as_deref(), Some("DEADBEEF"));
         assert!(!entries[1].is_dir);
         assert!(entries[2].is_symlink);
     }

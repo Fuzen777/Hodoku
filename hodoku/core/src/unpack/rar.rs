@@ -12,7 +12,7 @@ use std::sync::{Mutex, OnceLock};
 use unrar_sys as native;
 
 use super::clutter;
-use super::files::{EntryFile, Output, from_file_time};
+use super::files::{EntryFile, Output, from_file_time, system_time_to_ms};
 use super::{ArchiveEntry, Failure, Listing};
 
 /// UnRAR keeps global error-handler state, so only one archive is processed at a time.
@@ -316,6 +316,23 @@ pub(crate) fn list_entries(
         if !is_dir && !is_symlink && encrypted {
             has_encrypted = true;
         }
+        let packed_size =
+            (!is_dir).then(|| u64::from(header.pack_size_high) << 32 | u64::from(header.pack_size));
+        let modified_ticks = u64::from(header.mtime_high) << 32 | u64::from(header.mtime_low);
+        let modified_ms = (modified_ticks != 0)
+            .then(|| from_file_time(modified_ticks))
+            .flatten()
+            .and_then(system_time_to_ms);
+        let method = match header.method {
+            0x30 => Some("Store".to_owned()),
+            0x31 => Some("Fastest".to_owned()),
+            0x32 => Some("Fast".to_owned()),
+            0x33 => Some("Normal".to_owned()),
+            0x34 => Some("Good".to_owned()),
+            0x35 => Some("Best".to_owned()),
+            _ => None,
+        };
+        let crc = (!is_dir && header.file_crc != 0).then(|| format!("{:08X}", header.file_crc));
         entries.push(ArchiveEntry {
             index,
             path,
@@ -323,6 +340,10 @@ pub(crate) fn list_entries(
             is_dir,
             is_symlink,
             encrypted,
+            packed_size,
+            modified_ms,
+            method,
+            crc,
         });
         process(&handle, &session, native::RAR_SKIP)?;
         index = index

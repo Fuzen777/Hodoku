@@ -1,46 +1,69 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
 import {
   AlertCircle,
   Archive,
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   ExternalLink,
   Eye,
   EyeOff,
-  File,
-  FileArchive,
-  FileAudio,
-  FileCode,
-  FileImage,
-  FileText,
-  FileVideo,
-  Folder,
   FolderOpen,
   FolderSearch,
   KeyRound,
-  Link2,
+  Layers,
+  LayoutGrid,
+  List,
   Loader2,
+  PanelLeft,
+  PanelRight,
   RotateCcw,
   Search,
+  Trash2,
   X,
 } from "lucide-react";
+import { useContextMenu, type ReactContextMenuEntry } from "@fuzen/ui/react";
 import {
   breadcrumbsFor,
+  buildArchiveFolderTree,
   buildBrowserRows,
   computeSelectionSummary,
+  fileTypeInfo,
+  groupRowsByType,
   parentDirOf,
+  sortRows,
+  splitWindowsPath,
   type BrowserRow,
+  type SortDir,
+  type SortKey,
 } from "../browseTree";
-import { formatBytes } from "../format";
+import { formatBytes, formatDateTime } from "../format";
 import { strings } from "../strings";
 import type {
   BrowseArchiveInfo,
   BrowseArchiveResponse,
+  DirectoryListing,
+  FsEntry,
+  FsPlace,
   OpenEntryResponse,
   UnpackPlace,
 } from "../types";
 import { Button } from "./Button";
 import { SegmentedControl } from "./SegmentedControl";
+import { BrowseDetailsPane, type DetailsItem } from "./browse/BrowseDetailsPane";
+import { EntryIcon } from "./browse/BrowseIcons";
+import { BrowseSidebar } from "./browse/BrowseSidebar";
 
 export interface BrowseTarget {
   path: string;
@@ -78,6 +101,14 @@ export interface ArchiveBrowserProps {
   onPickFolder: (defaultPath?: string) => Promise<string | null>;
   onChooseAnother: (path: string) => void;
   onErrorToast: (message: string) => void;
+  onListPlaces?: () => Promise<FsPlace[]>;
+  onListDirectory?: (path: string) => Promise<DirectoryListing>;
+  onExtractFolderArchives?: (
+    paths: string[],
+    place: UnpackPlace,
+    deleteAfter: boolean,
+  ) => void;
+  onRevealInExplorer?: (path: string) => Promise<void>;
 }
 
 interface LockedState {
@@ -97,29 +128,107 @@ interface PendingOpenPassword {
   wrongAttempt: boolean;
 }
 
+type HistoryEntry =
+  | { kind: "folder"; path: string }
+  | { kind: "archive"; archivePath: string; innerDir: string };
+
+interface BrowserPrefs {
+  sidebarOpen: boolean;
+  sidebarWidth: number;
+  detailsOpen: boolean;
+  viewMode: "list" | "grid";
+  groupByType: boolean;
+  sortKey: SortKey;
+  sortDir: SortDir;
+  lastFolder: string | null;
+}
+
+const PREFS_KEY = "hodoku.browse.prefs.v1";
+
+const DEFAULT_PREFS: BrowserPrefs = {
+  sidebarOpen: true,
+  sidebarWidth: 230,
+  detailsOpen: true,
+  viewMode: "list",
+  groupByType: false,
+  sortKey: "name",
+  sortDir: "asc",
+  lastFolder: null,
+};
+
+function loadPrefs(): BrowserPrefs {
+  try {
+    const raw = window.localStorage.getItem(PREFS_KEY);
+    if (!raw) return DEFAULT_PREFS;
+    const parsed = JSON.parse(raw) as Partial<BrowserPrefs>;
+    return {
+      sidebarOpen: typeof parsed.sidebarOpen === "boolean" ? parsed.sidebarOpen : true,
+      sidebarWidth:
+        typeof parsed.sidebarWidth === "number"
+          ? Math.min(420, Math.max(180, parsed.sidebarWidth))
+          : 230,
+      detailsOpen: typeof parsed.detailsOpen === "boolean" ? parsed.detailsOpen : true,
+      viewMode: parsed.viewMode === "grid" ? "grid" : "list",
+      groupByType: typeof parsed.groupByType === "boolean" ? parsed.groupByType : false,
+      sortKey:
+        parsed.sortKey === "name" ||
+        parsed.sortKey === "type" ||
+        parsed.sortKey === "size" ||
+        parsed.sortKey === "packed" ||
+        parsed.sortKey === "modified"
+          ? parsed.sortKey
+          : "name",
+      sortDir: parsed.sortDir === "desc" ? "desc" : "asc",
+      lastFolder: typeof parsed.lastFolder === "string" ? parsed.lastFolder : null,
+    };
+  } catch {
+    return DEFAULT_PREFS;
+  }
+}
+
+function savePrefs(prefs: BrowserPrefs) {
+  try {
+    window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota or sandbox restrictions.
+  }
+}
+
 const PLACE_OPTIONS = [
   { value: "smart" as const, label: strings.staged.placeSmart, tooltip: strings.staged.placeSmartHint },
   { value: "archiveFolder" as const, label: strings.staged.placeFolder, tooltip: strings.staged.placeFolderHint },
   { value: "inPlace" as const, label: strings.staged.placeHere, tooltip: strings.staged.placeHereHint },
 ];
 
-const ARCHIVE_EXTS = new Set(["zip", "cbz", "rar", "cbr", "7z", "tar", "gz", "bz2", "xz", "zst", "iso", "cab"]);
-const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "ico", "avif", "tiff"]);
-const AUDIO_EXTS = new Set(["mp3", "flac", "wav", "ogg", "opus", "m4a", "aac", "wma"]);
-const VIDEO_EXTS = new Set(["mp4", "mkv", "avi", "mov", "webm", "wmv", "m4v"]);
-const TEXT_EXTS = new Set(["txt", "md", "log", "pdf", "doc", "docx", "rtf", "csv", "ini", "cfg", "toml"]);
-const CODE_EXTS = new Set(["rs", "ts", "tsx", "js", "jsx", "json", "yaml", "yml", "html", "css", "py", "ps1", "sh", "xml", "sql", "c", "cpp", "h", "go"]);
+const NOOP_PLACES = async (): Promise<FsPlace[]> => [];
+const NOOP_DIR = async (path: string): Promise<DirectoryListing> => ({
+  path,
+  parent: null,
+  entries: [],
+});
 
-function FileIcon({ name }: { name: string }) {
-  const dot = name.lastIndexOf(".");
-  const ext = dot === -1 ? "" : name.slice(dot + 1).toLowerCase();
-  if (ARCHIVE_EXTS.has(ext)) return <FileArchive className="size-4 shrink-0 text-fg-muted" />;
-  if (IMAGE_EXTS.has(ext)) return <FileImage className="size-4 shrink-0 text-fg-muted" />;
-  if (AUDIO_EXTS.has(ext)) return <FileAudio className="size-4 shrink-0 text-fg-muted" />;
-  if (VIDEO_EXTS.has(ext)) return <FileVideo className="size-4 shrink-0 text-fg-muted" />;
-  if (CODE_EXTS.has(ext)) return <FileCode className="size-4 shrink-0 text-fg-muted" />;
-  if (TEXT_EXTS.has(ext)) return <FileText className="size-4 shrink-0 text-fg-muted" />;
-  return <File className="size-4 shrink-0 text-fg-muted" />;
+interface UnifiedRow {
+  kind: "folder" | "archive-file" | "archive-dir" | "archive-entry";
+  key: string;
+  name: string;
+  path: string;
+  isDir: boolean;
+  isSymlink: boolean;
+  isArchive: boolean;
+  encrypted: boolean;
+  size: number;
+  packedSize: number | null;
+  modifiedMs: number | null;
+  method: string | null;
+  crc: string | null;
+  typeLabel: string;
+  typeGroup: string;
+  parentHint: string | null;
+  fileCount: number;
+  entryIndex: number | null;
+  partsCount?: number;
+  fsEntry?: FsEntry;
+  archiveRow?: BrowserRow;
 }
 
 export function ArchiveBrowser({
@@ -134,16 +243,40 @@ export function ArchiveBrowser({
   onPickFolder,
   onChooseAnother,
   onErrorToast,
+  onListPlaces = NOOP_PLACES,
+  onListDirectory = NOOP_DIR,
+  onExtractFolderArchives,
+  onRevealInExplorer,
 }: ArchiveBrowserProps) {
+  const { openContextMenu } = useContextMenu();
+  const [prefs, setPrefs] = useState<BrowserPrefs>(loadPrefs);
+  const updatePrefs = useCallback((patch: Partial<BrowserPrefs>) => {
+    setPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      savePrefs(next);
+      return next;
+    });
+  }, []);
+
+  const [places, setPlaces] = useState<FsPlace[]>([]);
+  const [folderListing, setFolderListing] = useState<DirectoryListing | null>(null);
+  const [folderLoading, setFolderLoading] = useState(false);
+  const [folderError, setFolderError] = useState<string | null>(null);
+
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [archive, setArchive] = useState<BrowseArchiveInfo | null>(null);
   const [locked, setLocked] = useState<LockedState | null>(null);
+  const [mode, setMode] = useState<"empty" | "folder" | "archive">("empty");
 
   const [currentDir, setCurrentDir] = useState("");
   const [filterQuery, setFilterQuery] = useState("");
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(() => new Set());
+  const [lastClickedKey, setLastClickedKey] = useState<string | null>(null);
   const [openingIndex, setOpeningIndex] = useState<number | null>(null);
+
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [historyIndex, setHistoryIndex] = useState(-1);
 
   const [extractDrawerOpen, setExtractDrawerOpen] = useState(false);
   const [place, setPlace] = useState<UnpackPlace>(defaultPlace);
@@ -163,17 +296,88 @@ export function ArchiveBrowser({
   const [unlockingFile, setUnlockingFile] = useState(false);
 
   const requestSeqRef = useRef(0);
+  const folderSeqRef = useRef(0);
+  const historyIndexRef = useRef(-1);
+  const lastTargetSeqRef = useRef<number | null>(null);
   const selectAllRef = useRef<HTMLInputElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const initializedRef = useRef(false);
+
+  const pushHistory = useCallback((entry: HistoryEntry) => {
+    setHistory((prev) => {
+      const sliced = prev.slice(0, historyIndexRef.current + 1);
+      const last = sliced[sliced.length - 1];
+      if (
+        last &&
+        last.kind === entry.kind &&
+        ((last.kind === "folder" && entry.kind === "folder" && last.path === entry.path) ||
+          (last.kind === "archive" &&
+            entry.kind === "archive" &&
+            last.archivePath === entry.archivePath &&
+            last.innerDir === entry.innerDir))
+      ) {
+        return prev;
+      }
+      const next = [...sliced, entry];
+      const nextIdx = next.length - 1;
+      historyIndexRef.current = nextIdx;
+      setHistoryIndex(nextIdx);
+      return next;
+    });
+  }, []);
+
+  const loadFolder = useCallback(
+    async (folderPath: string, recordHistory = true) => {
+      const seq = (folderSeqRef.current += 1);
+      setFolderLoading(true);
+      setFolderError(null);
+      setMode("folder");
+      setArchive(null);
+      setLocked(null);
+      setErrorMessage(null);
+      setPendingOpenPw(null);
+      setExtractDrawerOpen(false);
+      setSelectedPaths(new Set());
+      setLastClickedKey(null);
+      setFilterQuery("");
+      try {
+        const listing = await onListDirectory(folderPath);
+        if (folderSeqRef.current !== seq) return;
+        setFolderListing(listing);
+        updatePrefs({ lastFolder: listing.path });
+        if (recordHistory) {
+          pushHistory({ kind: "folder", path: listing.path });
+        }
+      } catch (err) {
+        if (folderSeqRef.current !== seq) return;
+        setFolderError(err instanceof Error ? err.message : strings.browse.folderLoadError);
+        setFolderListing(null);
+      } finally {
+        if (folderSeqRef.current === seq) {
+          setFolderLoading(false);
+        }
+      }
+    },
+    [onListDirectory, pushHistory, updatePrefs],
+  );
 
   const loadArchive = useCallback(
-    async (path: string, password?: string, saveForFuture?: boolean, isUnlock = false) => {
+    async (
+      path: string,
+      password?: string,
+      saveForFuture?: boolean,
+      isUnlock = false,
+      recordHistory = true,
+      initialInnerDir = "",
+    ) => {
       const seq = (requestSeqRef.current += 1);
       if (isUnlock) {
         setUnlocking(true);
       } else {
+        setMode("archive");
         setLoading(true);
         setErrorMessage(null);
+        setFolderError(null);
         setPendingOpenPw(null);
         setOpenFilePassword("");
         setExtractDrawerOpen(false);
@@ -185,12 +389,16 @@ export function ArchiveBrowser({
           setArchive(res);
           setLocked(null);
           setLockedPassword("");
-          setCurrentDir("");
+          setCurrentDir(initialInnerDir);
           setFilterQuery("");
           setSelectedPaths(new Set());
+          setLastClickedKey(null);
           setTargetFolder(null);
           setPlace(defaultPlace);
           setDeleteAfter(defaultDelete);
+          if (recordHistory) {
+            pushHistory({ kind: "archive", archivePath: res.archivePath, innerDir: initialInnerDir });
+          }
         } else {
           setArchive(null);
           setLocked({
@@ -217,39 +425,202 @@ export function ArchiveBrowser({
         }
       }
     },
-    [defaultDelete, defaultPlace, onBrowseArchive],
+    [defaultDelete, defaultPlace, onBrowseArchive, pushHistory],
   );
+
+  // Load places once on mount and auto-open last folder / first Quick Access place if no target.
+  useEffect(() => {
+    if (initializedRef.current) return;
+    initializedRef.current = true;
+    const timer = window.setTimeout(() => {
+      void onListPlaces().then((loaded) => {
+        setPlaces(loaded);
+        if (!target && loaded.length > 0) {
+          const saved = loadPrefs().lastFolder;
+          const initial = saved ?? loaded[0].path;
+          void loadFolder(initial, true);
+        }
+      });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadFolder, onListPlaces, target]);
 
   useEffect(() => {
     if (!target) return;
+    if (lastTargetSeqRef.current === target.seq) return;
+    lastTargetSeqRef.current = target.seq;
     const timer = window.setTimeout(() => {
       void loadArchive(target.path);
     }, 0);
     return () => window.clearTimeout(timer);
   }, [target, loadArchive]);
 
-  const rows = useMemo(() => {
-    if (!archive) return [];
-    return buildBrowserRows(archive.entries, currentDir, filterQuery);
-  }, [archive, currentDir, filterQuery]);
+  const navigateToDir = useCallback(
+    (nextDir: string, recordHistory = true) => {
+      setCurrentDir(nextDir);
+      setFilterQuery("");
+      setSelectedPaths(new Set());
+      setLastClickedKey(null);
+      if (recordHistory && archive) {
+        pushHistory({ kind: "archive", archivePath: archive.archivePath, innerDir: nextDir });
+      }
+    },
+    [archive, pushHistory],
+  );
+
+  const navigateHistory = useCallback(
+    (delta: -1 | 1) => {
+      const nextIdx = historyIndex + delta;
+      if (nextIdx < 0 || nextIdx >= history.length) return;
+      const entry = history[nextIdx];
+      historyIndexRef.current = nextIdx;
+      setHistoryIndex(nextIdx);
+      if (entry.kind === "folder") {
+        void loadFolder(entry.path, false);
+      } else if (archive && archive.archivePath === entry.archivePath) {
+        navigateToDir(entry.innerDir, false);
+      } else {
+        void loadArchive(entry.archivePath, undefined, undefined, false, false, entry.innerDir);
+      }
+    },
+    [archive, history, historyIndex, loadArchive, loadFolder, navigateToDir],
+  );
+
+  const handleUp = useCallback(() => {
+    if (mode === "archive" && archive) {
+      if (currentDir) {
+        navigateToDir(parentDirOf(currentDir));
+      } else if (archive.folder) {
+        void loadFolder(archive.folder);
+      }
+    } else if (mode === "folder" && folderListing?.parent) {
+      void loadFolder(folderListing.parent);
+    }
+  }, [archive, currentDir, folderListing, loadFolder, mode, navigateToDir]);
+
+  const archiveFolderTree = useMemo(
+    () => (archive ? buildArchiveFolderTree(archive.entries) : []),
+    [archive],
+  );
+
+  const unifiedRows = useMemo<UnifiedRow[]>(() => {
+    if (mode === "archive" && archive) {
+      const built = buildBrowserRows(archive.entries, currentDir, filterQuery);
+      const sorted = sortRows(built, prefs.sortKey, prefs.sortDir);
+      return sorted.map((row) => ({
+        kind: row.isDir ? "archive-dir" : "archive-entry",
+        key: row.path,
+        name: row.name,
+        path: row.path,
+        isDir: row.isDir,
+        isSymlink: row.isSymlink,
+        isArchive: false,
+        encrypted: row.encrypted,
+        size: row.size,
+        packedSize: row.packedSize,
+        modifiedMs: row.modifiedMs,
+        method: row.method,
+        crc: row.crc,
+        typeLabel: row.typeLabel,
+        typeGroup: row.typeGroup,
+        parentHint: row.parentHint,
+        fileCount: row.fileCount,
+        entryIndex: row.entryIndex,
+        archiveRow: row,
+      }));
+    }
+    if (mode === "folder" && folderListing) {
+      const q = filterQuery.trim().toLowerCase();
+      const filtered = q
+        ? folderListing.entries.filter((entry) => entry.name.toLowerCase().includes(q))
+        : folderListing.entries;
+      const mapped: UnifiedRow[] = filtered.map((entry) => {
+        const isDir = entry.kind === "folder";
+        const type = fileTypeInfo(entry.name, isDir, entry.format);
+        return {
+          kind: isDir ? "folder" : "archive-file",
+          key: entry.path,
+          name: entry.name,
+          path: entry.path,
+          isDir,
+          isSymlink: false,
+          isArchive: entry.kind === "archive",
+          encrypted: false,
+          size: entry.sizeBytes ?? 0,
+          packedSize: null,
+          modifiedMs: entry.modifiedMs ?? null,
+          method: null,
+          crc: null,
+          typeLabel: type.label,
+          typeGroup: type.group,
+          parentHint: null,
+          fileCount: isDir ? 0 : 1,
+          entryIndex: null,
+          partsCount: entry.partsCount,
+          fsEntry: entry,
+        };
+      });
+      return sortRows(mapped, prefs.sortKey, prefs.sortDir);
+    }
+    return [];
+  }, [archive, currentDir, filterQuery, folderListing, mode, prefs.sortDir, prefs.sortKey]);
+
+  const groupedRows = useMemo(() => {
+    if (!prefs.groupByType) return null;
+    const browserLike: BrowserRow[] = unifiedRows.map((u) => ({
+      path: u.path,
+      name: u.name,
+      parentHint: u.parentHint,
+      isDir: u.isDir,
+      isSymlink: u.isSymlink,
+      encrypted: u.encrypted,
+      size: u.size,
+      packedSize: u.packedSize,
+      modifiedMs: u.modifiedMs,
+      method: u.method,
+      crc: u.crc,
+      fileCount: u.fileCount,
+      entryIndex: u.entryIndex,
+      typeLabel: u.typeLabel,
+      typeGroup: u.typeGroup,
+    }));
+    const rowByKey = new Map(unifiedRows.map((u) => [u.key, u]));
+    return groupRowsByType(browserLike).map((group) => ({
+      label: group.label,
+      rows: group.rows.map((r) => rowByKey.get(r.path)!).filter(Boolean),
+    }));
+  }, [prefs.groupByType, unifiedRows]);
 
   const selectableRows = useMemo(
-    () => rows.filter((row) => !row.isSymlink),
-    [rows],
+    () => unifiedRows.filter((row) => !row.isSymlink),
+    [unifiedRows],
+  );
+
+  const selectedFolderArchives = useMemo(
+    () =>
+      unifiedRows
+        .filter((r) => r.kind === "archive-file" && selectedPaths.has(r.key))
+        .map((r) => r.path),
+    [selectedPaths, unifiedRows],
   );
 
   const selectionSummary = useMemo(() => {
-    if (!archive) return { selectedItems: 0, fileCount: 0, totalBytes: 0 };
-    return computeSelectionSummary(archive.entries, selectedPaths);
-  }, [archive, selectedPaths]);
-
-  const breadcrumbs = useMemo(() => breadcrumbsFor(currentDir), [currentDir]);
+    if (mode === "archive" && archive) {
+      return computeSelectionSummary(archive.entries, selectedPaths);
+    }
+    return {
+      selectedItems: selectedPaths.size,
+      fileCount: selectedFolderArchives.length,
+      totalBytes: unifiedRows
+        .filter((r) => r.isArchive && selectedPaths.has(r.key))
+        .reduce((acc, r) => acc + r.size, 0),
+    };
+  }, [archive, mode, selectedFolderArchives.length, selectedPaths, unifiedRows]);
 
   const allVisibleSelected =
-    selectableRows.length > 0 &&
-    selectableRows.every((row) => selectedPaths.has(row.path));
+    selectableRows.length > 0 && selectableRows.every((row) => selectedPaths.has(row.key));
   const someVisibleSelected =
-    !allVisibleSelected && selectableRows.some((row) => selectedPaths.has(row.path));
+    !allVisibleSelected && selectableRows.some((row) => selectedPaths.has(row.key));
 
   useEffect(() => {
     if (selectAllRef.current) {
@@ -257,55 +628,77 @@ export function ArchiveBrowser({
     }
   }, [someVisibleSelected]);
 
-  const navigateToDir = useCallback((nextDir: string) => {
-    setCurrentDir(nextDir);
-    setFilterQuery("");
-    setSelectedPaths(new Set());
-  }, []);
+  const activeDetailsItem = useMemo<DetailsItem | null>(() => {
+    if (selectedPaths.size !== 1) return null;
+    const onlyKey = Array.from(selectedPaths)[0];
+    const row = unifiedRows.find((r) => r.key === onlyKey);
+    if (!row) return null;
+    return {
+      name: row.name,
+      path: row.path,
+      isDir: row.isDir,
+      isSymlink: row.isSymlink,
+      isArchive: row.isArchive,
+      typeLabel: row.typeLabel,
+      size: row.isDir && mode === "folder" ? null : row.size,
+      packedSize: row.packedSize,
+      modifiedMs: row.modifiedMs,
+      method: row.method,
+      crc: row.crc,
+      encrypted: row.encrypted,
+      partsCount: row.partsCount,
+    };
+  }, [mode, selectedPaths, unifiedRows]);
 
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    const tag = (event.target as HTMLElement | null)?.tagName;
-    const inField = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
-    if (event.key === "Backspace" && !inField && currentDir) {
-      event.preventDefault();
-      navigateToDir(parentDirOf(currentDir));
-    } else if (event.key === "Escape") {
-      if (filterQuery) {
-        event.preventDefault();
-        setFilterQuery("");
-      } else if (selectedPaths.size > 0) {
-        event.preventDefault();
-        setSelectedPaths(new Set());
-      } else if (pendingOpenPw) {
-        event.preventDefault();
-        setPendingOpenPw(null);
-      }
+  const handleSortClick = (key: SortKey) => {
+    if (prefs.sortKey === key) {
+      updatePrefs({ sortDir: prefs.sortDir === "asc" ? "desc" : "asc" });
+    } else {
+      updatePrefs({ sortKey: key, sortDir: "asc" });
     }
   };
 
-  const toggleRowSelection = (path: string) => {
+  const toggleRowCheckbox = (key: string) => {
     setSelectedPaths((prev) => {
       const next = new Set(prev);
-      if (next.has(path)) {
-        next.delete(path);
-      } else {
-        next.add(path);
-      }
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       return next;
     });
+    setLastClickedKey(key);
+  };
+
+  const handleRowClick = (row: UnifiedRow, event: ReactMouseEvent) => {
+    if (row.isSymlink) return;
+    if (event.shiftKey && lastClickedKey) {
+      const keys = selectableRows.map((r) => r.key);
+      const start = keys.indexOf(lastClickedKey);
+      const end = keys.indexOf(row.key);
+      if (start !== -1 && end !== -1) {
+        const [lo, hi] = start < end ? [start, end] : [end, start];
+        const next = new Set(event.ctrlKey || event.metaKey ? selectedPaths : []);
+        for (let i = lo; i <= hi; i += 1) {
+          next.add(keys[i]);
+        }
+        setSelectedPaths(next);
+        return;
+      }
+    }
+    if (event.ctrlKey || event.metaKey) {
+      toggleRowCheckbox(row.key);
+      return;
+    }
+    setSelectedPaths(new Set([row.key]));
+    setLastClickedKey(row.key);
   };
 
   const toggleSelectAllVisible = () => {
     setSelectedPaths((prev) => {
       const next = new Set(prev);
       if (allVisibleSelected) {
-        for (const row of selectableRows) {
-          next.delete(row.path);
-        }
+        for (const row of selectableRows) next.delete(row.key);
       } else {
-        for (const row of selectableRows) {
-          next.add(row.path);
-        }
+        for (const row of selectableRows) next.add(row.key);
       }
       return next;
     });
@@ -319,12 +712,7 @@ export function ArchiveBrowser({
     if (!archive || row.isDir || row.isSymlink || row.entryIndex === null) return;
     setOpeningIndex(row.entryIndex);
     try {
-      const res = await onOpenEntry(
-        archive.archivePath,
-        row.entryIndex,
-        password,
-        saveForFuture,
-      );
+      const res = await onOpenEntry(archive.archivePath, row.entryIndex, password, saveForFuture);
       if (res.kind === "opened") {
         setPendingOpenPw(null);
         setOpenFilePassword("");
@@ -346,6 +734,176 @@ export function ArchiveBrowser({
     }
   };
 
+  const handleRowDoubleClick = (row: UnifiedRow) => {
+    if (row.kind === "folder") {
+      void loadFolder(row.path);
+    } else if (row.kind === "archive-file") {
+      void loadArchive(row.path);
+    } else if (row.kind === "archive-dir") {
+      navigateToDir(row.path);
+    } else if (row.archiveRow && !row.isSymlink) {
+      void handleOpenFile(row.archiveRow);
+    }
+  };
+
+  const handleExtractSelectedTo = async (destination: string, overridePaths?: string[]) => {
+    const paths = overridePaths ?? Array.from(selectedPaths);
+    if (!archive || paths.length === 0) return;
+    setExtractingSelected(true);
+    try {
+      await onExtractSelected(archive.archivePath, paths, currentDir || null, destination);
+      setSelectedPaths(new Set());
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : strings.browse.extractErrorToast;
+      onErrorToast(msg);
+    } finally {
+      setExtractingSelected(false);
+    }
+  };
+
+  const handlePickAndExtractSelected = async (overridePaths?: string[]) => {
+    if (!archive) return;
+    const chosen = await onPickFolder(archive.folder);
+    if (!chosen) return;
+    await handleExtractSelectedTo(chosen, overridePaths);
+  };
+
+  const handleRowContextMenu = (row: UnifiedRow, event: ReactMouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+
+    const effectiveSelection = selectedPaths.has(row.key)
+      ? Array.from(selectedPaths)
+      : [row.key];
+    if (!selectedPaths.has(row.key) && !row.isSymlink) {
+      setSelectedPaths(new Set([row.key]));
+      setLastClickedKey(row.key);
+    }
+
+    const items: ReactContextMenuEntry[] = [];
+    if (mode === "folder") {
+      if (row.isDir) {
+        items.push({
+          id: "open-folder",
+          label: strings.browse.openFolder,
+          icon: <FolderOpen className="size-3.5" />,
+          onSelect: () => void loadFolder(row.path),
+        });
+      } else if (row.isArchive) {
+        const targetPaths = unifiedRows
+          .filter((r) => r.isArchive && effectiveSelection.includes(r.key))
+          .map((r) => r.path);
+        items.push({
+          id: "browse-contents",
+          label: strings.browse.browseContents,
+          icon: <FolderSearch className="size-3.5" />,
+          onSelect: () => void loadArchive(row.path),
+        });
+        if (onExtractFolderArchives && targetPaths.length > 0) {
+          items.push({ type: "separator" });
+          items.push({
+            id: "extract-smart",
+            label: strings.browse.extractSmart,
+            icon: <Archive className="size-3.5" />,
+            onSelect: () => onExtractFolderArchives(targetPaths, "smart", false),
+          });
+          items.push({
+            id: "extract-folder",
+            label: strings.browse.extractToFolder,
+            onSelect: () => onExtractFolderArchives(targetPaths, "archiveFolder", false),
+          });
+          items.push({
+            id: "extract-here",
+            label: strings.browse.extractHere,
+            onSelect: () => onExtractFolderArchives(targetPaths, "inPlace", false),
+          });
+          items.push({ type: "separator" });
+          items.push({
+            id: "extract-delete",
+            label: strings.browse.extractSmartDelete,
+            icon: <Trash2 className="size-3.5" />,
+            danger: true,
+            onSelect: () => onExtractFolderArchives(targetPaths, "smart", true),
+          });
+        }
+      }
+      if (onRevealInExplorer) {
+        items.push({ type: "separator" });
+        items.push({
+          id: "reveal",
+          label: strings.browse.showInExplorer,
+          icon: <ExternalLink className="size-3.5" />,
+          onSelect: () => void onRevealInExplorer(row.path),
+        });
+      }
+    } else if (mode === "archive" && archive) {
+      if (row.isDir) {
+        items.push({
+          id: "open-inner-folder",
+          label: strings.browse.openFolder,
+          icon: <FolderOpen className="size-3.5" />,
+          onSelect: () => navigateToDir(row.path),
+        });
+      } else if (!row.isSymlink && row.archiveRow) {
+        items.push({
+          id: "open-file",
+          label: strings.browse.openFile,
+          icon: <ExternalLink className="size-3.5" />,
+          onSelect: () => void handleOpenFile(row.archiveRow!),
+        });
+      }
+      if (!row.isSymlink) {
+        items.push({ type: "separator" });
+        items.push({
+          id: "extract-sel-here",
+          label: strings.browse.extractSelectedHere,
+          onSelect: () => void handleExtractSelectedTo(archive.folder, effectiveSelection),
+        });
+        items.push({
+          id: "extract-sel-to",
+          label: strings.browse.extractSelectedTo,
+          onSelect: () => void handlePickAndExtractSelected(effectiveSelection),
+        });
+      }
+    }
+
+    if (items.length > 0) {
+      openContextMenu(event, items, { density: "compact" });
+    }
+  };
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const tag = (event.target as HTMLElement | null)?.tagName;
+    const inField = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+    if (event.altKey && event.key === "ArrowLeft") {
+      event.preventDefault();
+      navigateHistory(-1);
+    } else if (event.altKey && event.key === "ArrowRight") {
+      event.preventDefault();
+      navigateHistory(1);
+    } else if (event.key === "Backspace" && !inField) {
+      event.preventDefault();
+      handleUp();
+    } else if (event.key === "Enter" && !inField && selectedPaths.size === 1) {
+      const only = unifiedRows.find((r) => selectedPaths.has(r.key));
+      if (only) {
+        event.preventDefault();
+        handleRowDoubleClick(only);
+      }
+    } else if (event.key === "Escape") {
+      if (filterQuery) {
+        event.preventDefault();
+        setFilterQuery("");
+      } else if (selectedPaths.size > 0) {
+        event.preventDefault();
+        setSelectedPaths(new Set());
+      } else if (pendingOpenPw) {
+        event.preventDefault();
+        setPendingOpenPw(null);
+      }
+    }
+  };
+
   const handleUnlockFileSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (!archive || !pendingOpenPw || !openFilePassword) return;
@@ -364,10 +922,7 @@ export function ArchiveBrowser({
           setArchive((prev) => (prev ? { ...prev, unlocked: true } : prev));
         }
       } else {
-        setPendingOpenPw({
-          ...pendingOpenPw,
-          wrongAttempt: true,
-        });
+        setPendingOpenPw({ ...pendingOpenPw, wrongAttempt: true });
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : strings.browse.openErrorToast;
@@ -375,32 +930,6 @@ export function ArchiveBrowser({
     } finally {
       setUnlockingFile(false);
     }
-  };
-
-  const handleExtractSelectedTo = async (destination: string) => {
-    if (!archive || selectedPaths.size === 0) return;
-    setExtractingSelected(true);
-    try {
-      await onExtractSelected(
-        archive.archivePath,
-        Array.from(selectedPaths),
-        currentDir || null,
-        destination,
-      );
-      setSelectedPaths(new Set());
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : strings.browse.extractErrorToast;
-      onErrorToast(msg);
-    } finally {
-      setExtractingSelected(false);
-    }
-  };
-
-  const handlePickAndExtractSelected = async () => {
-    if (!archive || selectedPaths.size === 0) return;
-    const chosen = await onPickFolder(archive.folder);
-    if (!chosen) return;
-    await handleExtractSelectedTo(chosen);
   };
 
   const handleChooseArchiveClick = async () => {
@@ -414,66 +943,251 @@ export function ArchiveBrowser({
     void loadArchive(locked.archivePath, lockedPassword, lockedSavePw, true);
   };
 
-  if (!target && !archive && !locked && !loading && !errorMessage) {
+  const breadcrumbs = useMemo(() => breadcrumbsFor(currentDir), [currentDir]);
+  const folderBreadcrumbs = useMemo(() => {
+    const p = mode === "archive" && archive ? archive.folder : folderListing?.path ?? "";
+    return splitWindowsPath(p);
+  }, [archive, folderListing, mode]);
+
+  const canGoBack = historyIndex > 0;
+  const canGoForward = historyIndex >= 0 && historyIndex < history.length - 1;
+  const canGoUp =
+    (mode === "archive" && (Boolean(currentDir) || Boolean(archive?.folder))) ||
+    (mode === "folder" && Boolean(folderListing?.parent));
+
+  const renderSortIcon = (key: SortKey) => {
+    if (prefs.sortKey !== key) return null;
+    return prefs.sortDir === "asc" ? (
+      <ChevronUp className="size-3 shrink-0" />
+    ) : (
+      <ChevronDown className="size-3 shrink-0" />
+    );
+  };
+
+  const gridTemplate =
+    mode === "archive"
+      ? "grid-cols-[28px_minmax(0,1fr)_120px_90px_90px_32px]"
+      : "grid-cols-[28px_minmax(0,1fr)_130px_96px_138px_32px]";
+
+  const renderListRow = (row: UnifiedRow) => {
+    const isSelected = selectedPaths.has(row.key);
+    const isOpening = row.entryIndex !== null && openingIndex === row.entryIndex;
     return (
-      <div className="flex flex-col items-center justify-center rounded-[12px] border border-dashed border-line bg-surface px-6 py-16 text-center mt-6">
-        <FolderSearch className="size-10 text-fg-muted mb-3" />
-        <h1 className="text-[20px] font-semibold text-fg">{strings.browse.emptyTitle}</h1>
-        <p className="mt-1.5 max-w-sm text-sm text-fg-secondary">{strings.browse.emptyBody}</p>
-        <Button
-          variant="primary"
-          size="md"
-          className="mt-5"
-          onClick={() => void handleChooseArchiveClick()}
+      <li
+        key={row.key}
+        onClick={(event) => handleRowClick(row, event)}
+        onDoubleClick={() => handleRowDoubleClick(row)}
+        onContextMenu={(event) => handleRowContextMenu(row, event)}
+        className={`grid ${gridTemplate} items-center gap-2 px-3 py-1.5 text-[13px] transition-colors select-none cursor-default ${
+          isSelected ? "bg-active-fill" : "hover:bg-control"
+        }`}
+      >
+        <label
+          className={`inline-flex items-center justify-center ${
+            row.isSymlink ? "cursor-not-allowed" : "cursor-pointer"
+          }`}
+          data-tooltip={row.isSymlink ? strings.browse.symlinkDisabled : undefined}
+          onClick={(event) => event.stopPropagation()}
         >
-          <FolderOpen className="size-4" />
-          {strings.browse.chooseArchive}
-        </Button>
-      </div>
-    );
-  }
+          <input
+            type="checkbox"
+            aria-label={strings.browse.selectItem(row.name)}
+            checked={isSelected}
+            disabled={row.isSymlink}
+            onChange={() => toggleRowCheckbox(row.key)}
+            className="size-3.5 accent-[var(--color-accent-fill)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          />
+        </label>
 
-  if (loading) {
-    return (
-      <div className="flex flex-col items-center justify-center rounded-[12px] border border-line bg-surface px-6 py-16 text-center mt-6 gap-3">
-        <Loader2 className="size-6 animate-spin text-fg-secondary" />
-        <p className="text-sm text-fg-secondary">{strings.browse.loading}</p>
-      </div>
-    );
-  }
-
-  if (errorMessage) {
-    return (
-      <div className="rounded-[12px] border border-danger-border bg-surface p-6 mt-4 flex flex-col gap-3">
-        <div className="flex items-start gap-2.5">
-          <AlertCircle className="size-5 shrink-0 text-danger mt-0.5" />
-          <div className="min-w-0">
-            <h1 className="text-base font-semibold text-fg">{strings.browse.errorTitle}</h1>
-            <p className="mt-1 text-sm text-fg-secondary break-words">{errorMessage}</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 pt-1">
-          {target && (
-            <Button variant="primary" size="md" onClick={() => void loadArchive(target.path)}>
-              {strings.browse.tryAgain}
-            </Button>
+        <div className="flex items-center gap-2 min-w-0">
+          <EntryIcon
+            name={row.name}
+            isDir={row.isDir}
+            isSymlink={row.isSymlink}
+            isArchive={row.isArchive}
+          />
+          <span className="truncate text-fg" data-tooltip={row.path}>
+            {row.name}
+          </span>
+          {row.parentHint && (
+            <span className="truncate text-xs text-fg-muted">{row.parentHint}</span>
           )}
+          {row.partsCount !== undefined && row.partsCount > 1 && (
+            <span className="shrink-0 text-[11px] text-fg-muted tabular-nums">
+              {strings.queue.partsCount(row.partsCount)}
+            </span>
+          )}
+          {row.encrypted && archive && !archive.unlocked && !row.isDir && (
+            <KeyRound className="size-3 shrink-0 text-warning" />
+          )}
+          {row.isSymlink && (
+            <span className="shrink-0 rounded-[4px] bg-control px-1.5 py-0.5 text-[10px] font-medium text-fg-muted">
+              {strings.browse.symlinkBadge}
+            </span>
+          )}
+        </div>
+
+        <span className="truncate text-xs text-fg-secondary">{row.typeLabel}</span>
+
+        <span className="text-right text-xs text-fg-muted tabular-nums whitespace-nowrap">
+          {row.isDir
+            ? mode === "archive"
+              ? strings.browse.itemCount(row.fileCount)
+              : "—"
+            : formatBytes(row.size)}
+        </span>
+
+        {mode === "archive" ? (
+          <span className="text-right text-xs text-fg-muted tabular-nums whitespace-nowrap">
+            {row.packedSize !== null ? formatBytes(row.packedSize) : "—"}
+          </span>
+        ) : (
+          <span className="text-right text-xs text-fg-muted tabular-nums whitespace-nowrap">
+            {formatDateTime(row.modifiedMs)}
+          </span>
+        )}
+
+        <div className="flex items-center justify-end">
+          {mode === "archive" && !row.isDir && !row.isSymlink && row.archiveRow && (
+            <button
+              type="button"
+              aria-label={`${strings.browse.openFile}: ${row.name}`}
+              data-tooltip={strings.browse.openFile}
+              disabled={isOpening}
+              onClick={(event) => {
+                event.stopPropagation();
+                void handleOpenFile(row.archiveRow!);
+              }}
+              className="inline-flex size-6 items-center justify-center rounded-[5px] text-fg-muted hover:text-fg hover:bg-control-hover cursor-pointer disabled:cursor-wait"
+            >
+              {isOpening ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <ExternalLink className="size-3.5" />
+              )}
+            </button>
+          )}
+        </div>
+      </li>
+    );
+  };
+
+  const renderGridCard = (row: UnifiedRow) => {
+    const isSelected = selectedPaths.has(row.key);
+    return (
+      <div
+        key={row.key}
+        onClick={(event) => handleRowClick(row, event)}
+        onDoubleClick={() => handleRowDoubleClick(row)}
+        onContextMenu={(event) => handleRowContextMenu(row, event)}
+        className={`relative flex flex-col items-center gap-2 rounded-[10px] border p-3 text-center select-none cursor-default transition-colors ${
+          isSelected
+            ? "bg-active-fill border-line"
+            : "border-transparent hover:bg-control"
+        }`}
+      >
+        <input
+          type="checkbox"
+          aria-label={strings.browse.selectItem(row.name)}
+          checked={isSelected}
+          disabled={row.isSymlink}
+          onClick={(event) => event.stopPropagation()}
+          onChange={() => toggleRowCheckbox(row.key)}
+          className="absolute left-2 top-2 size-3.5 accent-[var(--color-accent-fill)] cursor-pointer disabled:opacity-40"
+        />
+        <EntryIcon
+          name={row.name}
+          isDir={row.isDir}
+          isSymlink={row.isSymlink}
+          isArchive={row.isArchive}
+          className="size-9 text-fg-secondary mt-2"
+        />
+        <span className="w-full truncate text-xs text-fg" data-tooltip={row.path}>
+          {row.name}
+        </span>
+        <span className="text-[11px] text-fg-muted tabular-nums">
+          {row.isDir
+            ? mode === "archive"
+              ? strings.browse.itemCount(row.fileCount)
+              : row.typeLabel
+            : formatBytes(row.size)}
+        </span>
+      </div>
+    );
+  };
+
+  const placeHint =
+    place === "smart"
+      ? strings.staged.placeSmartHint
+      : place === "archiveFolder"
+        ? strings.staged.placeFolderHint
+        : strings.staged.placeHereHint;
+
+  const hasSelection = selectionSummary.selectedItems > 0;
+  const hasSidebarContent = places.length > 0 || Boolean(archive);
+
+  const renderMainContent = () => {
+    if (mode === "empty" && !target && !loading && !folderLoading && !errorMessage && !locked) {
+      return (
+        <div className="flex flex-1 flex-col items-center justify-center px-6 py-16 text-center">
+          <FolderSearch className="size-10 text-fg-muted mb-3" />
+          <h1 className="text-[20px] font-semibold text-fg">{strings.browse.emptyTitle}</h1>
+          <p className="mt-1.5 max-w-sm text-sm text-fg-secondary">{strings.browse.emptyBody}</p>
           <Button
-            variant="secondary"
+            variant="primary"
             size="md"
+            className="mt-5"
             onClick={() => void handleChooseArchiveClick()}
           >
+            <FolderOpen className="size-4" />
             {strings.browse.chooseArchive}
           </Button>
         </div>
-      </div>
-    );
-  }
+      );
+    }
 
-  if (locked) {
-    return (
-      <section className="rounded-[12px] border border-warning-border bg-surface p-5 flex flex-col gap-4">
-        <div className="flex items-start justify-between gap-3">
+    if (loading || folderLoading) {
+      return (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-16 text-center">
+          <Loader2 className="size-6 animate-spin text-fg-secondary" />
+          <p className="text-sm text-fg-secondary">{strings.browse.loading}</p>
+        </div>
+      );
+    }
+
+    if (errorMessage || folderError) {
+      return (
+        <div className="m-4 rounded-[12px] border border-danger-border bg-surface p-5 flex flex-col gap-3">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="size-5 shrink-0 text-danger mt-0.5" />
+            <div className="min-w-0">
+              <h1 className="text-base font-semibold text-fg">{strings.browse.errorTitle}</h1>
+              <p className="mt-1 text-sm text-fg-secondary break-words">
+                {errorMessage ?? folderError}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 pt-1">
+            {target && mode === "archive" && (
+              <Button variant="primary" size="md" onClick={() => void loadArchive(target.path)}>
+                {strings.browse.tryAgain}
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={() => void handleChooseArchiveClick()}
+            >
+              {strings.browse.chooseArchive}
+            </Button>
+          </div>
+        </div>
+      );
+    }
+
+    if (locked) {
+      return (
+        <div className="m-4 rounded-[12px] border border-warning-border bg-surface p-5 flex flex-col gap-4 max-w-xl">
           <div className="flex items-start gap-3 min-w-0">
             <Archive className="mt-0.5 size-5 shrink-0 text-fg-muted" />
             <div className="min-w-0">
@@ -487,167 +1201,75 @@ export function ArchiveBrowser({
                 <span className="shrink-0 rounded-[4px] bg-active-fill px-1.5 py-0.5 text-[10px] font-medium text-fg-secondary">
                   {locked.format}
                 </span>
-                {locked.partsCount > 1 && (
-                  <span className="shrink-0 text-[11px] text-fg-muted tabular-nums">
-                    {strings.queue.partsCount(locked.partsCount)}
-                  </span>
-                )}
               </div>
               <p className="mt-0.5 truncate text-xs text-fg-muted tabular-nums">
                 {formatBytes(locked.sizeBytes)} · {locked.folder}
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            aria-label={strings.browse.openAnother}
-            data-tooltip={strings.browse.openAnother}
-            onClick={() => void handleChooseArchiveClick()}
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-[8px] border border-line bg-control text-fg-secondary hover:text-fg hover:bg-control-hover cursor-pointer"
+
+          <form
+            onSubmit={handleLockedSubmit}
+            className="rounded-[8px] border border-warning-border bg-warning-fill p-4 flex flex-col gap-3"
           >
-            <FolderOpen className="size-4" />
-          </button>
-        </div>
-
-        <form
-          onSubmit={handleLockedSubmit}
-          className="rounded-[8px] border border-warning-border bg-warning-fill p-4 flex flex-col gap-3"
-        >
-          <div>
-            <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-warning">
-              <KeyRound className="size-4" />
-              {strings.browse.lockedTitle}
-            </p>
-            <p className="mt-0.5 text-xs text-fg-secondary">
-              {locked.wrongAttempt ? strings.browse.lockedWrong : strings.browse.lockedBody}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
-              <input
-                type={lockedShowPw ? "text" : "password"}
-                value={lockedPassword}
-                onChange={(event) => setLockedPassword(event.target.value)}
-                placeholder={strings.password.placeholder}
-                autoFocus
-                className="h-8 w-full rounded-[8px] border border-line bg-control pl-2.5 pr-8 text-sm text-fg outline-none focus:border-progress-fill"
-              />
-              <button
-                type="button"
-                aria-label={lockedShowPw ? strings.password.hide : strings.password.show}
-                data-tooltip={lockedShowPw ? strings.password.hide : strings.password.show}
-                onClick={() => setLockedShowPw((prev) => !prev)}
-                className="absolute right-1 top-1 inline-flex size-6 items-center justify-center rounded-[4px] text-fg-muted hover:text-fg cursor-pointer"
-              >
-                {lockedShowPw ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-              </button>
-            </div>
-            <Button
-              type="submit"
-              variant="primary"
-              size="md"
-              loading={unlocking}
-              disabled={!lockedPassword}
-            >
-              {strings.password.unlock}
-            </Button>
-          </div>
-          <label className="inline-flex items-center gap-2 text-xs text-fg-secondary cursor-pointer select-none w-fit">
-            <input
-              type="checkbox"
-              checked={lockedSavePw}
-              onChange={(event) => setLockedSavePw(event.target.checked)}
-              className="size-3.5 accent-[var(--color-accent-fill)] cursor-pointer"
-            />
-            <span>{strings.password.saveForFuture}</span>
-          </label>
-        </form>
-      </section>
-    );
-  }
-
-  if (!archive) return null;
-
-  const hasSelection = selectionSummary.selectedItems > 0;
-  const extractAllIsPrimary = !hasSelection && !extractDrawerOpen;
-  const placeHint =
-    place === "smart"
-      ? strings.staged.placeSmartHint
-      : place === "archiveFolder"
-        ? strings.staged.placeFolderHint
-        : strings.staged.placeHereHint;
-
-  return (
-    <div
-      ref={containerRef}
-      tabIndex={-1}
-      onKeyDown={handleKeyDown}
-      className="flex flex-col gap-3 outline-none"
-    >
-      {/* Header Card */}
-      <section className="rounded-[12px] border border-line bg-surface p-3.5 flex flex-col gap-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-start gap-2.5 min-w-0 flex-1">
-            <Archive className="mt-0.5 size-5 shrink-0 text-fg-muted" />
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                <h1
-                  className="truncate text-sm font-semibold text-fg"
-                  data-tooltip={archive.archivePath}
-                >
-                  {archive.name}
-                </h1>
-                <span className="shrink-0 rounded-[4px] bg-control px-1.5 py-0.5 text-[10px] font-medium text-fg-secondary">
-                  {archive.format}
-                </span>
-                {archive.partsCount > 1 && (
-                  <span className="shrink-0 text-[11px] text-fg-muted tabular-nums">
-                    {strings.queue.partsCount(archive.partsCount)}
-                  </span>
-                )}
-                {archive.hasEncrypted && !archive.unlocked && (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-[4px] bg-warning-fill border border-warning-border px-1.5 py-0.5 text-[10px] font-medium text-warning">
-                    <KeyRound className="size-3" />
-                    {strings.browse.encryptedBadge}
-                  </span>
-                )}
-              </div>
-              <p className="mt-0.5 truncate text-xs text-fg-muted tabular-nums">
-                {strings.browse.fileCount(archive.totalFiles)} · {formatBytes(archive.totalBytes)} ·{" "}
-                {archive.folder}
+            <div>
+              <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-warning">
+                <KeyRound className="size-4" />
+                {strings.browse.lockedTitle}
+              </p>
+              <p className="mt-0.5 text-xs text-fg-secondary">
+                {locked.wrongAttempt ? strings.browse.lockedWrong : strings.browse.lockedBody}
               </p>
             </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              aria-label={strings.browse.openAnother}
-              data-tooltip={strings.browse.openAnother}
-              onClick={() => void handleChooseArchiveClick()}
-              className="inline-flex size-8 items-center justify-center rounded-[8px] border border-line bg-control text-fg-secondary hover:text-fg hover:bg-control-hover cursor-pointer"
-            >
-              <FolderOpen className="size-4" />
-            </button>
-            <Button
-              variant={extractAllIsPrimary ? "primary" : "secondary"}
-              size="md"
-              aria-pressed={extractDrawerOpen}
-              className={
-                extractDrawerOpen
-                  ? "!bg-active-fill !text-fg !border-progress-fill"
-                  : ""
-              }
-              onClick={() => setExtractDrawerOpen((prev) => !prev)}
-            >
-              {strings.browse.extractAll}
-            </Button>
-          </div>
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <input
+                  type={lockedShowPw ? "text" : "password"}
+                  value={lockedPassword}
+                  onChange={(event) => setLockedPassword(event.target.value)}
+                  placeholder={strings.password.placeholder}
+                  autoFocus
+                  className="h-8 w-full rounded-[8px] border border-line bg-control pl-2.5 pr-8 text-sm text-fg outline-none focus:border-progress-fill"
+                />
+                <button
+                  type="button"
+                  aria-label={lockedShowPw ? strings.password.hide : strings.password.show}
+                  data-tooltip={lockedShowPw ? strings.password.hide : strings.password.show}
+                  onClick={() => setLockedShowPw((prev) => !prev)}
+                  className="absolute right-1 top-1 inline-flex size-6 items-center justify-center rounded-[4px] text-fg-muted hover:text-fg cursor-pointer"
+                >
+                  {lockedShowPw ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                </button>
+              </div>
+              <Button
+                type="submit"
+                variant="primary"
+                size="md"
+                loading={unlocking}
+                disabled={!lockedPassword}
+              >
+                {strings.password.unlock}
+              </Button>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs text-fg-secondary cursor-pointer select-none w-fit">
+              <input
+                type="checkbox"
+                checked={lockedSavePw}
+                onChange={(event) => setLockedSavePw(event.target.checked)}
+                className="size-3.5 accent-[var(--color-accent-fill)] cursor-pointer"
+              />
+              <span>{strings.password.saveForFuture}</span>
+            </label>
+          </form>
         </div>
+      );
+    }
 
-        {/* Inline Extract All Drawer */}
-        {extractDrawerOpen && (
-          <div className="flex flex-col gap-3 border-t border-line-soft pt-3">
+    return (
+      <div className="flex flex-1 min-h-0 flex-col">
+        {/* Inline Extract All drawer when toggled inside an archive */}
+        {mode === "archive" && archive && extractDrawerOpen && (
+          <div className="border-b border-line bg-surface px-4 py-3 flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-col gap-1">
                 <span className="text-xs font-medium text-fg-secondary">
@@ -701,26 +1323,21 @@ export function ArchiveBrowser({
               </div>
             </div>
 
-            <p className="text-xs text-fg-muted">{placeHint}</p>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
-              <label className="flex items-start gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={deleteAfter}
-                  onChange={(event) => setDeleteAfter(event.target.checked)}
-                  className="mt-0.5 size-4 accent-[var(--color-accent-fill)] cursor-pointer"
-                />
-                <span className="flex flex-col">
-                  <span className="text-sm font-medium text-fg">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-col gap-1">
+                <p className="text-xs text-fg-muted">{placeHint}</p>
+                <label className="flex items-center gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={deleteAfter}
+                    onChange={(event) => setDeleteAfter(event.target.checked)}
+                    className="size-4 accent-[var(--color-accent-fill)] cursor-pointer"
+                  />
+                  <span className="text-xs font-medium text-fg">
                     {strings.staged.deleteAfter}
                   </span>
-                  <span className="text-xs text-fg-muted">
-                    {strings.staged.deleteAfterHint}
-                  </span>
-                </span>
-              </label>
-
+                </label>
+              </div>
               <Button
                 variant="primary"
                 size="md"
@@ -734,117 +1351,255 @@ export function ArchiveBrowser({
             </div>
           </div>
         )}
-      </section>
 
-      {/* Inline password banner when opening an encrypted file inside a visible-header archive */}
-      {pendingOpenPw && (
-        <form
-          onSubmit={(event) => void handleUnlockFileSubmit(event)}
-          className="rounded-[12px] border border-warning-border bg-warning-fill p-3.5 flex flex-col gap-2.5"
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-warning">
-                <KeyRound className="size-3.5" />
-                {strings.browse.openFilePasswordTitle(pendingOpenPw.name)}
-              </p>
-              {pendingOpenPw.wrongAttempt && (
-                <p className="mt-0.5 text-xs text-warning">
-                  {strings.browse.openFilePasswordWrong}
-                </p>
-              )}
+        {/* Inline password banner when opening an encrypted file inside a visible-header archive */}
+        {pendingOpenPw && (
+          <form
+            onSubmit={(event) => void handleUnlockFileSubmit(event)}
+            className="m-3 rounded-[10px] border border-warning-border bg-warning-fill p-3 flex flex-col gap-2"
+          >
+            <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-warning">
+              <KeyRound className="size-3.5" />
+              {strings.browse.openFilePasswordTitle(pendingOpenPw.name)}
+            </p>
+            {pendingOpenPw.wrongAttempt && (
+              <p className="text-xs text-warning">{strings.browse.openFilePasswordWrong}</p>
+            )}
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <input
+                  type={openFileShowPw ? "text" : "password"}
+                  value={openFilePassword}
+                  onChange={(event) => setOpenFilePassword(event.target.value)}
+                  placeholder={strings.password.placeholder}
+                  autoFocus
+                  className="h-8 w-full rounded-[8px] border border-line bg-control pl-2.5 pr-8 text-sm text-fg outline-none focus:border-progress-fill"
+                />
+                <button
+                  type="button"
+                  aria-label={openFileShowPw ? strings.password.hide : strings.password.show}
+                  data-tooltip={openFileShowPw ? strings.password.hide : strings.password.show}
+                  onClick={() => setOpenFileShowPw((prev) => !prev)}
+                  className="absolute right-1 top-1 inline-flex size-6 items-center justify-center rounded-[4px] text-fg-muted hover:text-fg cursor-pointer"
+                >
+                  {openFileShowPw ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                </button>
+              </div>
+              <Button
+                type="submit"
+                variant="secondary"
+                size="sm"
+                loading={unlockingFile}
+                disabled={!openFilePassword}
+                className="h-8"
+              >
+                {strings.password.unlock}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8"
+                onClick={() => {
+                  setPendingOpenPw(null);
+                  setOpenFilePassword("");
+                }}
+              >
+                {strings.password.cancel}
+              </Button>
             </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
+            <label className="inline-flex items-center gap-2 text-xs text-fg-secondary cursor-pointer select-none w-fit">
               <input
-                type={openFileShowPw ? "text" : "password"}
-                value={openFilePassword}
-                onChange={(event) => setOpenFilePassword(event.target.value)}
-                placeholder={strings.password.placeholder}
-                autoFocus
-                className="h-8 w-full rounded-[8px] border border-line bg-control pl-2.5 pr-8 text-sm text-fg outline-none focus:border-progress-fill"
+                type="checkbox"
+                checked={openFileSavePw}
+                onChange={(event) => setOpenFileSavePw(event.target.checked)}
+                className="size-3.5 accent-[var(--color-accent-fill)] cursor-pointer"
               />
+              <span>{strings.password.saveForFuture}</span>
+            </label>
+          </form>
+        )}
+
+        {/* List column headers */}
+        {prefs.viewMode === "list" && (
+          <div
+            className={`grid ${gridTemplate} shrink-0 items-center gap-2 border-b border-line-soft bg-control px-3 py-1.5 text-xs font-medium text-fg-secondary select-none`}
+          >
+            <label className="inline-flex items-center justify-center cursor-pointer">
+              <input
+                ref={selectAllRef}
+                type="checkbox"
+                aria-label={strings.browse.selectAll}
+                checked={allVisibleSelected}
+                disabled={selectableRows.length === 0}
+                onChange={toggleSelectAllVisible}
+                className="size-3.5 accent-[var(--color-accent-fill)] cursor-pointer disabled:cursor-not-allowed"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => handleSortClick("name")}
+              className="flex items-center gap-1 text-left hover:text-fg cursor-pointer"
+            >
+              <span>{strings.browse.colName}</span>
+              {renderSortIcon("name")}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSortClick("type")}
+              className="flex items-center gap-1 text-left hover:text-fg cursor-pointer"
+            >
+              <span>{strings.browse.colType}</span>
+              {renderSortIcon("type")}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSortClick("size")}
+              className="flex items-center justify-end gap-1 hover:text-fg cursor-pointer"
+            >
+              {renderSortIcon("size")}
+              <span>{strings.browse.colSize}</span>
+            </button>
+            {mode === "archive" ? (
               <button
                 type="button"
-                aria-label={openFileShowPw ? strings.password.hide : strings.password.show}
-                data-tooltip={openFileShowPw ? strings.password.hide : strings.password.show}
-                onClick={() => setOpenFileShowPw((prev) => !prev)}
-                className="absolute right-1 top-1 inline-flex size-6 items-center justify-center rounded-[4px] text-fg-muted hover:text-fg cursor-pointer"
+                onClick={() => handleSortClick("packed")}
+                className="flex items-center justify-end gap-1 hover:text-fg cursor-pointer"
               >
-                {openFileShowPw ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                {renderSortIcon("packed")}
+                <span>{strings.browse.colPacked}</span>
               </button>
-            </div>
-            <Button
-              type="submit"
-              variant="secondary"
-              size="sm"
-              loading={unlockingFile}
-              disabled={!openFilePassword}
-              className="h-8"
-            >
-              {strings.password.unlock}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8"
-              onClick={() => {
-                setPendingOpenPw(null);
-                setOpenFilePassword("");
-              }}
-            >
-              {strings.password.cancel}
-            </Button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleSortClick("modified")}
+                className="flex items-center justify-end gap-1 hover:text-fg cursor-pointer"
+              >
+                {renderSortIcon("modified")}
+                <span>{strings.browse.colModified}</span>
+              </button>
+            )}
+            <span />
           </div>
-          <label className="inline-flex items-center gap-2 text-xs text-fg-secondary cursor-pointer select-none w-fit">
-            <input
-              type="checkbox"
-              checked={openFileSavePw}
-              onChange={(event) => setOpenFileSavePw(event.target.checked)}
-              className="size-3.5 accent-[var(--color-accent-fill)] cursor-pointer"
-            />
-            <span>{strings.password.saveForFuture}</span>
-          </label>
-        </form>
-      )}
+        )}
 
-      {/* Navigation & Filter Toolbar */}
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          aria-label={strings.browse.upOneLevel}
-          data-tooltip={strings.browse.upOneLevel}
-          disabled={!currentDir}
-          onClick={() => navigateToDir(parentDirOf(currentDir))}
-          className="inline-flex size-8 shrink-0 items-center justify-center rounded-[8px] border border-line bg-control text-fg-secondary hover:text-fg hover:bg-control-hover disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+        {/* Scrollable file area */}
+        <div
+          className="flex-1 min-h-0 overflow-y-auto"
+          onClick={() => {
+            if (selectedPaths.size > 0) setSelectedPaths(new Set());
+          }}
         >
-          <ArrowUp className="size-4" />
-        </button>
+          {unifiedRows.length === 0 ? (
+            <div className="px-4 py-12 text-center text-xs text-fg-muted">
+              {filterQuery.trim()
+                ? strings.browse.noMatches
+                : mode === "folder"
+                  ? strings.browse.folderEmpty
+                  : strings.browse.emptyFolder}
+            </div>
+          ) : groupedRows ? (
+            <div className="flex flex-col gap-3 p-2">
+              {groupedRows.map((group) => (
+                <section key={group.label} className="flex flex-col gap-1">
+                  <h2 className="px-2 pt-1 text-[11px] font-semibold uppercase tracking-wide text-fg-muted">
+                    {group.label} ({group.rows.length})
+                  </h2>
+                  {prefs.viewMode === "list" ? (
+                    <ul className="divide-y divide-line-soft rounded-[8px] border border-line-soft overflow-hidden">
+                      {group.rows.map(renderListRow)}
+                    </ul>
+                  ) : (
+                    <div className="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-1.5">
+                      {group.rows.map(renderGridCard)}
+                    </div>
+                  )}
+                </section>
+              ))}
+            </div>
+          ) : prefs.viewMode === "list" ? (
+            <ul className="divide-y divide-line-soft">{unifiedRows.map(renderListRow)}</ul>
+          ) : (
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-1.5 p-2.5">
+              {unifiedRows.map(renderGridCard)}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
 
-        <nav
-          aria-label="Archive Path"
-          className="flex h-8 flex-1 min-w-[180px] items-center gap-0.5 overflow-x-auto rounded-[8px] border border-line bg-control px-2 text-xs"
-        >
+  return (
+    <div
+      ref={containerRef}
+      tabIndex={-1}
+      onKeyDown={handleKeyDown}
+      className="flex h-full min-h-0 flex-1 flex-col overflow-hidden outline-none"
+    >
+      {/* Unified Single-Row Explorer Toolbar */}
+      <div className="flex h-11 shrink-0 items-center gap-1.5 border-b border-line bg-surface px-2.5">
+        {hasSidebarContent && (
           <button
             type="button"
-            onClick={() => navigateToDir("")}
-            className={`shrink-0 rounded-[4px] px-1.5 py-0.5 cursor-pointer transition-colors ${
-              breadcrumbs.length === 0
-                ? "font-medium text-fg"
-                : "text-fg-secondary hover:text-fg hover:bg-control-hover"
+            aria-label={strings.browse.sidebarToggle}
+            data-tooltip={strings.browse.sidebarToggle}
+            aria-pressed={prefs.sidebarOpen}
+            onClick={() => updatePrefs({ sidebarOpen: !prefs.sidebarOpen })}
+            className={`inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] cursor-pointer transition-colors ${
+              prefs.sidebarOpen
+                ? "bg-active-fill text-fg"
+                : "text-fg-secondary hover:bg-control hover:text-fg"
             }`}
           >
-            {archive.name}
+            <PanelLeft className="size-4" />
           </button>
-          {breadcrumbs.map((crumb, idx) => (
+        )}
+
+        <div className="flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            aria-label={strings.browse.back}
+            data-tooltip={strings.browse.back}
+            disabled={!canGoBack}
+            onClick={() => navigateHistory(-1)}
+            className="inline-flex size-7 items-center justify-center rounded-[6px] text-fg-secondary hover:bg-control hover:text-fg disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <ArrowLeft className="size-4" />
+          </button>
+          <button
+            type="button"
+            aria-label={strings.browse.forward}
+            data-tooltip={strings.browse.forward}
+            disabled={!canGoForward}
+            onClick={() => navigateHistory(1)}
+            className="inline-flex size-7 items-center justify-center rounded-[6px] text-fg-secondary hover:bg-control hover:text-fg disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <ArrowRight className="size-4" />
+          </button>
+          <button
+            type="button"
+            aria-label={strings.browse.upOneLevel}
+            data-tooltip={strings.browse.upOneLevel}
+            disabled={!canGoUp}
+            onClick={handleUp}
+            className="inline-flex size-7 items-center justify-center rounded-[6px] text-fg-secondary hover:bg-control hover:text-fg disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <ArrowUp className="size-4" />
+          </button>
+        </div>
+
+        {/* Clickable Breadcrumb Address Bar */}
+        <nav
+          aria-label="Browse Path"
+          className="flex h-7 flex-1 min-w-[140px] items-center gap-0.5 overflow-x-auto rounded-[6px] border border-line bg-control px-2 text-xs"
+        >
+          {folderBreadcrumbs.map((crumb, idx) => (
             <span key={crumb.path} className="inline-flex shrink-0 items-center gap-0.5">
-              <ChevronRight className="size-3.5 text-fg-muted" />
+              {idx > 0 && <ChevronRight className="size-3 text-fg-muted" />}
               <button
                 type="button"
-                onClick={() => navigateToDir(crumb.path)}
-                className={`rounded-[4px] px-1.5 py-0.5 cursor-pointer transition-colors ${
-                  idx === breadcrumbs.length - 1
+                onClick={() => void loadFolder(crumb.path)}
+                className={`rounded-[4px] px-1 py-0.5 cursor-pointer transition-colors ${
+                  mode === "folder" && idx === folderBreadcrumbs.length - 1
                     ? "font-medium text-fg"
                     : "text-fg-secondary hover:text-fg hover:bg-control-hover"
                 }`}
@@ -853,17 +1608,53 @@ export function ArchiveBrowser({
               </button>
             </span>
           ))}
+          {mode === "archive" && archive && (
+            <>
+              {folderBreadcrumbs.length > 0 && (
+                <ChevronRight className="size-3 shrink-0 text-fg-muted" />
+              )}
+              <button
+                type="button"
+                onClick={() => navigateToDir("")}
+                className={`inline-flex shrink-0 items-center gap-1 rounded-[4px] px-1.5 py-0.5 cursor-pointer transition-colors ${
+                  breadcrumbs.length === 0
+                    ? "font-medium text-fg bg-active-fill"
+                    : "text-accent hover:bg-control-hover"
+                }`}
+              >
+                <Archive className="size-3 shrink-0" />
+                <span>{archive.name}</span>
+              </button>
+              {breadcrumbs.map((crumb, idx) => (
+                <span key={crumb.path} className="inline-flex shrink-0 items-center gap-0.5">
+                  <ChevronRight className="size-3 text-fg-muted" />
+                  <button
+                    type="button"
+                    onClick={() => navigateToDir(crumb.path)}
+                    className={`rounded-[4px] px-1 py-0.5 cursor-pointer transition-colors ${
+                      idx === breadcrumbs.length - 1
+                        ? "font-medium text-fg"
+                        : "text-fg-secondary hover:text-fg hover:bg-control-hover"
+                    }`}
+                  >
+                    {crumb.label}
+                  </button>
+                </span>
+              ))}
+            </>
+          )}
         </nav>
 
-        <div className="relative w-44 shrink-0">
-          <Search className="pointer-events-none absolute left-2.5 top-2 size-3.5 text-fg-muted" />
+        {/* Inline Filter */}
+        <div className="relative w-36 shrink-0 hidden sm:block">
+          <Search className="pointer-events-none absolute left-2 top-1.5 size-3.5 text-fg-muted" />
           <input
             type="text"
             value={filterQuery}
             onChange={(event) => setFilterQuery(event.target.value)}
             placeholder={strings.browse.filterPlaceholder}
             aria-label={strings.browse.filterPlaceholder}
-            className="h-8 w-full rounded-[8px] border border-line bg-control pl-8 pr-7 text-xs text-fg placeholder:text-fg-muted outline-none focus:border-progress-fill"
+            className="h-7 w-full rounded-[6px] border border-line bg-control pl-7 pr-6 text-xs text-fg placeholder:text-fg-muted outline-none focus:border-progress-fill"
           />
           {filterQuery && (
             <button
@@ -871,149 +1662,195 @@ export function ArchiveBrowser({
               aria-label={strings.browse.clearFilter}
               data-tooltip={strings.browse.clearFilter}
               onClick={() => setFilterQuery("")}
-              className="absolute right-1.5 top-1.5 inline-flex size-5 items-center justify-center rounded-[4px] text-fg-muted hover:text-fg cursor-pointer"
+              className="absolute right-1 top-1 inline-flex size-5 items-center justify-center rounded-[4px] text-fg-muted hover:text-fg cursor-pointer"
             >
               <X className="size-3" />
             </button>
           )}
         </div>
-      </div>
 
-      {/* File List Card */}
-      <section className="rounded-[12px] border border-line bg-surface overflow-hidden">
-        <div className="grid grid-cols-[28px_minmax(0,1fr)_96px_32px] items-center gap-2 border-b border-line-soft bg-control px-3 py-2 text-xs font-medium text-fg-secondary">
-          <label className="inline-flex items-center justify-center cursor-pointer">
-            <input
-              ref={selectAllRef}
-              type="checkbox"
-              aria-label={strings.browse.selectAll}
-              checked={allVisibleSelected}
-              disabled={selectableRows.length === 0}
-              onChange={toggleSelectAllVisible}
-              className="size-3.5 accent-[var(--color-accent-fill)] cursor-pointer disabled:cursor-not-allowed"
-            />
-          </label>
-          <span>{strings.browse.colName}</span>
-          <span className="text-right">{strings.browse.colSize}</span>
-          <span />
+        <button
+          type="button"
+          aria-label={strings.browse.groupByType}
+          data-tooltip={strings.browse.groupByType}
+          aria-pressed={prefs.groupByType}
+          onClick={() => updatePrefs({ groupByType: !prefs.groupByType })}
+          className={`inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] cursor-pointer transition-colors ${
+            prefs.groupByType
+              ? "bg-active-fill text-fg"
+              : "text-fg-secondary hover:bg-control hover:text-fg"
+          }`}
+        >
+          <Layers className="size-4" />
+        </button>
+
+        <div className="inline-flex shrink-0 items-center rounded-[6px] border border-line bg-control p-0.5">
+          <button
+            type="button"
+            aria-label={strings.browse.viewList}
+            data-tooltip={strings.browse.viewList}
+            aria-pressed={prefs.viewMode === "list"}
+            onClick={() => updatePrefs({ viewMode: "list" })}
+            className={`inline-flex size-6 items-center justify-center rounded-[4px] cursor-pointer ${
+              prefs.viewMode === "list" ? "bg-active-fill text-fg" : "text-fg-muted hover:text-fg"
+            }`}
+          >
+            <List className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            aria-label={strings.browse.viewGrid}
+            data-tooltip={strings.browse.viewGrid}
+            aria-pressed={prefs.viewMode === "grid"}
+            onClick={() => updatePrefs({ viewMode: "grid" })}
+            className={`inline-flex size-6 items-center justify-center rounded-[4px] cursor-pointer ${
+              prefs.viewMode === "grid" ? "bg-active-fill text-fg" : "text-fg-muted hover:text-fg"
+            }`}
+          >
+            <LayoutGrid className="size-3.5" />
+          </button>
         </div>
 
-        {rows.length === 0 ? (
-          <div className="px-4 py-10 text-center text-xs text-fg-muted">
-            {filterQuery.trim() ? strings.browse.noMatches : strings.browse.emptyFolder}
-          </div>
-        ) : (
-          <ul className="divide-y divide-line-soft max-h-[340px] overflow-y-auto">
-            {rows.map((row) => {
-              const isSelected = selectedPaths.has(row.path);
-              const isOpening = row.entryIndex !== null && openingIndex === row.entryIndex;
-              return (
-                <li
-                  key={row.path}
-                  onDoubleClick={() => {
-                    if (row.isDir) {
-                      navigateToDir(row.path);
-                    } else if (!row.isSymlink) {
-                      void handleOpenFile(row);
-                    }
-                  }}
-                  className={`grid grid-cols-[28px_minmax(0,1fr)_96px_32px] items-center gap-2 px-3 py-2 text-sm transition-colors select-none ${
-                    isSelected ? "bg-active-fill" : "hover:bg-control"
-                  }`}
-                >
-                  <label
-                    className={`inline-flex items-center justify-center ${
-                      row.isSymlink ? "cursor-not-allowed" : "cursor-pointer"
-                    }`}
-                    data-tooltip={row.isSymlink ? strings.browse.symlinkDisabled : undefined}
-                  >
-                    <input
-                      type="checkbox"
-                      aria-label={strings.browse.selectItem(row.name)}
-                      checked={isSelected}
-                      disabled={row.isSymlink}
-                      onChange={() => toggleRowSelection(row.path)}
-                      className="size-3.5 accent-[var(--color-accent-fill)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                    />
-                  </label>
+        <button
+          type="button"
+          aria-label={strings.browse.detailsToggle}
+          data-tooltip={strings.browse.detailsToggle}
+          aria-pressed={prefs.detailsOpen}
+          onClick={() => updatePrefs({ detailsOpen: !prefs.detailsOpen })}
+          className={`inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] cursor-pointer transition-colors ${
+            prefs.detailsOpen
+              ? "bg-active-fill text-fg"
+              : "text-fg-secondary hover:bg-control hover:text-fg"
+          }`}
+        >
+          <PanelRight className="size-4" />
+        </button>
 
-                  <div className="flex items-center gap-2 min-w-0">
-                    {row.isDir ? (
-                      <Folder className="size-4 shrink-0 text-fg-secondary" />
-                    ) : row.isSymlink ? (
-                      <Link2 className="size-4 shrink-0 text-fg-muted" />
-                    ) : (
-                      <FileIcon name={row.name} />
-                    )}
-                    <span className="truncate text-fg" data-tooltip={row.path}>
-                      {row.name}
-                    </span>
-                    {row.parentHint && (
-                      <span className="truncate text-xs text-fg-muted">{row.parentHint}</span>
-                    )}
-                    {row.encrypted && !archive.unlocked && !row.isDir && (
-                      <KeyRound className="size-3 shrink-0 text-warning" />
-                    )}
-                    {row.isSymlink && (
-                      <span className="shrink-0 rounded-[4px] bg-control px-1.5 py-0.5 text-[10px] font-medium text-fg-muted">
-                        {strings.browse.symlinkBadge}
-                      </span>
-                    )}
-                  </div>
+        <button
+          type="button"
+          aria-label={strings.browse.openAnother}
+          data-tooltip={strings.browse.openAnother}
+          onClick={() => void handleChooseArchiveClick()}
+          className="inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] text-fg-secondary hover:bg-control hover:text-fg cursor-pointer"
+        >
+          <FolderOpen className="size-4" />
+        </button>
 
-                  <span className="text-right text-xs text-fg-muted tabular-nums whitespace-nowrap">
-                    {row.isDir ? strings.browse.itemCount(row.fileCount) : formatBytes(row.size)}
-                  </span>
-
-                  <div className="flex items-center justify-end">
-                    {!row.isDir && !row.isSymlink && (
-                      <button
-                        type="button"
-                        aria-label={`${strings.browse.openFile}: ${row.name}`}
-                        data-tooltip={strings.browse.openFile}
-                        disabled={isOpening}
-                        onClick={() => void handleOpenFile(row)}
-                        className="inline-flex size-7 items-center justify-center rounded-[6px] text-fg-muted hover:text-fg hover:bg-control-hover cursor-pointer disabled:cursor-wait"
-                      >
-                        {isOpening ? (
-                          <Loader2 className="size-3.5 animate-spin" />
-                        ) : (
-                          <ExternalLink className="size-3.5" />
-                        )}
-                      </button>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+        {mode === "archive" && archive && (
+          <Button
+            variant={!hasSelection && !extractDrawerOpen ? "primary" : "secondary"}
+            size="sm"
+            aria-pressed={extractDrawerOpen}
+            className={
+              extractDrawerOpen ? "!bg-active-fill !text-fg !border-progress-fill h-7" : "h-7"
+            }
+            onClick={() => setExtractDrawerOpen((prev) => !prev)}
+          >
+            {strings.browse.extractAll}
+          </Button>
         )}
-      </section>
+      </div>
 
-      {/* Bottom Selection Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 min-h-[32px]">
-        {hasSelection ? (
-          <>
-            <div className="flex items-center gap-2 text-xs text-fg-secondary tabular-nums">
-              <span>
-                {strings.browse.selectionSummary(
-                  selectionSummary.selectedItems,
-                  selectionSummary.fileCount,
-                  formatBytes(selectionSummary.totalBytes),
-                )}
+      {/* Main Split Area: Left Dual-Tree Sidebar + Center File View + Right Details Inspector */}
+      <div className="flex flex-1 min-h-0 overflow-hidden">
+        {hasSidebarContent && prefs.sidebarOpen && (
+          <BrowseSidebar
+            width={prefs.sidebarWidth}
+            onWidthChange={(w) => updatePrefs({ sidebarWidth: w })}
+            places={places}
+            activeFolder={mode === "folder" ? folderListing?.path ?? null : archive?.folder ?? null}
+            activeArchivePath={archive?.archivePath ?? null}
+            activeArchiveName={archive?.name ?? null}
+            activeArchiveDir={currentDir}
+            archiveFolderTree={archiveFolderTree}
+            onSelectFolder={(path) => void loadFolder(path)}
+            onOpenArchive={(path) => void loadArchive(path)}
+            onSelectArchiveDir={(dir) => navigateToDir(dir)}
+            onLoadDirectory={onListDirectory}
+          />
+        )}
+
+        <div className="flex flex-1 min-w-0 min-h-0 flex-col bg-page overflow-hidden">
+          {renderMainContent()}
+        </div>
+
+        {prefs.detailsOpen && (
+          <BrowseDetailsPane
+            selectedItem={activeDetailsItem}
+            selectionCount={selectedPaths.size}
+            selectionSummaryLabel={
+              mode === "archive" && hasSelection
+                ? strings.browse.selectionSummary(
+                    selectionSummary.selectedItems,
+                    selectionSummary.fileCount,
+                    formatBytes(selectionSummary.totalBytes),
+                  )
+                : null
+            }
+            archive={mode === "archive" ? archive : null}
+            inFolderMode={mode === "folder"}
+            onOpenSelected={
+              activeDetailsItem && mode === "archive"
+                ? () => {
+                    const row = unifiedRows.find((r) => r.key === activeDetailsItem.path);
+                    if (row?.archiveRow) void handleOpenFile(row.archiveRow);
+                  }
+                : undefined
+            }
+            onExtractSelectedFolderArchive={
+              onExtractFolderArchives && selectedFolderArchives.length > 0
+                ? (extractPlace) => onExtractFolderArchives(selectedFolderArchives, extractPlace, false)
+                : undefined
+            }
+            onRevealInExplorer={
+              onRevealInExplorer ? (path) => void onRevealInExplorer(path) : undefined
+            }
+          />
+        )}
+      </div>
+
+      {/* Quiet 28 px Status Bar + Contextual Selection Actions */}
+      <div className="flex min-h-[28px] shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line bg-surface px-3 py-1 text-xs text-fg-muted">
+        <div className="flex items-center gap-2 tabular-nums">
+          <span>{strings.browse.itemCount(unifiedRows.length)}</span>
+          {hasSelection && (
+            <>
+              <span>·</span>
+              <span className="text-fg-secondary">
+                {mode === "archive"
+                  ? strings.browse.selectionSummary(
+                      selectionSummary.selectedItems,
+                      selectionSummary.fileCount,
+                      formatBytes(selectionSummary.totalBytes),
+                    )
+                  : `${selectionSummary.selectedItems} selected`}
               </span>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setSelectedPaths(new Set())}
-              >
-                {strings.browse.clearSelection}
-              </Button>
-            </div>
-            <div className="flex items-center gap-1.5">
+            </>
+          )}
+          {mode === "archive" && archive && (
+            <>
+              <span>·</span>
+              <span>
+                {archive.format} · {strings.browse.fileCount(archive.totalFiles)} ·{" "}
+                {formatBytes(archive.totalBytes)}
+              </span>
+              {archive.hasEncrypted && !archive.unlocked && (
+                <span className="inline-flex items-center gap-1 rounded-[4px] bg-warning-fill border border-warning-border px-1.5 py-0 text-[10px] font-medium text-warning">
+                  <KeyRound className="size-2.5" />
+                  {strings.browse.encryptedBadge}
+                </span>
+              )}
+            </>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {mode === "archive" && archive && hasSelection && (
+            <>
               <Button
                 variant="secondary"
-                size="md"
+                size="sm"
+                className="h-6 text-[11px]"
                 loading={extractingSelected}
                 onClick={() => void handleExtractSelectedTo(archive.folder)}
               >
@@ -1021,17 +1858,46 @@ export function ArchiveBrowser({
               </Button>
               <Button
                 variant={extractDrawerOpen ? "secondary" : "primary"}
-                size="md"
+                size="sm"
+                className="h-6 text-[11px]"
                 loading={extractingSelected}
                 onClick={() => void handlePickAndExtractSelected()}
               >
                 {strings.browse.extractSelectedTo}
               </Button>
-            </div>
-          </>
-        ) : (
-          <p className="text-xs text-fg-muted">{strings.browse.hint}</p>
-        )}
+            </>
+          )}
+          {mode === "folder" && onExtractFolderArchives && selectedFolderArchives.length > 0 && (
+            <>
+              <Button
+                variant="primary"
+                size="sm"
+                className="h-6 text-[11px]"
+                onClick={() => onExtractFolderArchives(selectedFolderArchives, "smart", false)}
+              >
+                {strings.browse.extractSmart}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="h-6 text-[11px]"
+                onClick={() =>
+                  onExtractFolderArchives(selectedFolderArchives, "archiveFolder", false)
+                }
+              >
+                {strings.browse.extractToFolder}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="h-6 text-[11px]"
+                onClick={() => onExtractFolderArchives(selectedFolderArchives, "inPlace", false)}
+              >
+                {strings.browse.extractHere}
+              </Button>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

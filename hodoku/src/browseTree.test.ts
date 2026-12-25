@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   breadcrumbsFor,
+  buildArchiveFolderTree,
   buildBrowserRows,
   computeSelectionSummary,
+  groupRowsByType,
   normalizeArchivePath,
   parentDirOf,
+  sortRows,
+  splitWindowsPath,
 } from "./browseTree";
 import type { ArchiveEntry } from "./types";
 
@@ -79,5 +83,35 @@ describe("browseTree", () => {
       fileCount: 3,
       totalBytes: 600,
     });
+  });
+
+  it("sorts columns with folders pinned first, groups by type, and builds sidebar folder tree", () => {
+    const mixed: ArchiveEntry[] = [
+      entry(0, "movie.mkv", 500, { packedSize: 450 }),
+      entry(1, "cover.png", 100, { packedSize: 80 }),
+      entry(2, "assets/icons/app.png", 40, { packedSize: 30 }),
+      entry(3, "readme.txt", 20, { packedSize: 10 }),
+    ];
+    const rows = buildBrowserRows(mixed, "", "");
+    const bySizeDesc = sortRows(rows, "size", "desc");
+    expect(bySizeDesc.map((r) => r.name)).toEqual(["assets", "movie.mkv", "cover.png", "readme.txt"]);
+
+    const grouped = groupRowsByType(rows);
+    expect(grouped.map((g) => g.label)).toEqual(["Folders", "Videos", "Images", "Documents"]);
+
+    const tree = buildArchiveFolderTree(mixed);
+    expect(tree).toEqual([
+      {
+        path: "assets",
+        name: "assets",
+        children: [{ path: "assets/icons", name: "icons", children: [] }],
+      },
+    ]);
+
+    expect(splitWindowsPath("D:\\Archives\\Anime")).toEqual([
+      { label: "D:\\", path: "D:\\" },
+      { label: "Archives", path: "D:\\Archives" },
+      { label: "Anime", path: "D:\\Archives\\Anime" },
+    ]);
   });
 });

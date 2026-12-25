@@ -1,7 +1,12 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { ContextMenuProvider } from "@fuzen/ui/react";
 import { describe, expect, it, vi } from "vitest";
 import { ArchiveBrowser } from "./ArchiveBrowser";
-import type { BrowseArchiveResponse, OpenEntryResponse } from "../types";
+import type { BrowseArchiveResponse, DirectoryListing, FsPlace, OpenEntryResponse } from "../types";
+
+function renderWithMenu(ui: React.ReactElement) {
+  return render(<ContextMenuProvider>{ui}</ContextMenuProvider>);
+}
 
 const SAMPLE_ARCHIVE: BrowseArchiveResponse = {
   kind: "opened",
@@ -17,9 +22,40 @@ const SAMPLE_ARCHIVE: BrowseArchiveResponse = {
   totalFiles: 3,
   totalBytes: 600,
   entries: [
-    { index: 0, path: "docs/readme.txt", size: 100, isDir: false, isSymlink: false, encrypted: false },
-    { index: 1, path: "docs/sub/notes.md", size: 200, isDir: false, isSymlink: false, encrypted: false },
-    { index: 2, path: "cover.png", size: 300, isDir: false, isSymlink: false, encrypted: false },
+    {
+      index: 0,
+      path: "docs/readme.txt",
+      size: 100,
+      packedSize: 45,
+      modifiedMs: 1734700000000,
+      method: "Deflate",
+      crc: "DEADBEEF",
+      isDir: false,
+      isSymlink: false,
+      encrypted: false,
+    },
+    {
+      index: 1,
+      path: "docs/sub/notes.md",
+      size: 200,
+      packedSize: 120,
+      method: "Deflate",
+      crc: "12345678",
+      isDir: false,
+      isSymlink: false,
+      encrypted: false,
+    },
+    {
+      index: 2,
+      path: "cover.png",
+      size: 300,
+      packedSize: 285,
+      method: "Store",
+      crc: "AABBCCDD",
+      isDir: false,
+      isSymlink: false,
+      encrypted: false,
+    },
   ],
 };
 
@@ -35,7 +71,7 @@ describe("ArchiveBrowser", () => {
       }),
     );
 
-    render(
+    renderWithMenu(
       <ArchiveBrowser
         target={{ path: "D:\\Archives\\Album.zip", seq: 1 }}
         defaultPlace="smart"
@@ -51,13 +87,14 @@ describe("ArchiveBrowser", () => {
       />,
     );
 
-    await screen.findByText("docs");
-    expect(screen.getByText("cover.png")).toBeInTheDocument();
+    const list = await screen.findByRole("list");
+    expect(within(list).getByText("docs")).toBeInTheDocument();
+    expect(within(list).getByText("cover.png")).toBeInTheDocument();
 
     // Double-click virtual folder `docs` to descend.
-    fireEvent.doubleClick(screen.getByText("docs"));
-    await screen.findByText("readme.txt");
-    expect(screen.getByText("sub")).toBeInTheDocument();
+    fireEvent.doubleClick(within(list).getByText("docs"));
+    await within(list).findByText("readme.txt");
+    expect(within(list).getByText("sub")).toBeInTheDocument();
 
     // Filter recursively for `notes`.
     fireEvent.change(screen.getByPlaceholderText("Filter Files…"), {
@@ -113,7 +150,7 @@ describe("ArchiveBrowser", () => {
         unlocked: true,
       });
 
-    render(
+    renderWithMenu(
       <ArchiveBrowser
         target={{ path: "D:\\Archives\\Album.zip", seq: 1 }}
         defaultPlace="smart"
@@ -179,7 +216,7 @@ describe("ArchiveBrowser", () => {
         format: "7-Zip",
       });
 
-    render(
+    renderWithMenu(
       <ArchiveBrowser
         target={{ path: "D:\\Archives\\Hidden.7z", seq: 1 }}
         defaultPlace="smart"
@@ -201,7 +238,8 @@ describe("ArchiveBrowser", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
 
-    await screen.findByText("docs");
+    const list = await screen.findByRole("list");
+    expect(within(list).getByText("docs")).toBeInTheDocument();
     expect(onBrowseArchive).toHaveBeenNthCalledWith(
       2,
       "D:\\Archives\\Hidden.7z",
@@ -212,7 +250,7 @@ describe("ArchiveBrowser", () => {
 
   it("opens inline Extract All drawer and submits options", async () => {
     const onExtractAll = vi.fn(async () => {});
-    render(
+    renderWithMenu(
       <ArchiveBrowser
         target={{ path: "D:\\Archives\\Album.zip", seq: 1 }}
         defaultPlace="smart"
@@ -228,7 +266,8 @@ describe("ArchiveBrowser", () => {
       />,
     );
 
-    await screen.findByText("docs");
+    const list = await screen.findByRole("list");
+    expect(within(list).getByText("docs")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Extract All" }));
     fireEvent.click(screen.getByRole("button", { name: "Folder" }));
     fireEvent.click(screen.getByRole("checkbox", { name: /Delete Archive After Extracting/i }));
@@ -239,6 +278,98 @@ describe("ArchiveBrowser", () => {
       "archiveFolder",
       true,
       null,
+    );
+  });
+
+  it("supports Group by Type, List/Grid toggle, and Details inspector metadata", async () => {
+    renderWithMenu(
+      <ArchiveBrowser
+        target={{ path: "D:\\Archives\\Album.zip", seq: 1 }}
+        defaultPlace="smart"
+        defaultDelete={false}
+        onBrowseArchive={async () => SAMPLE_ARCHIVE}
+        onOpenEntry={async () => ({ kind: "opened", path: "", unlocked: true })}
+        onExtractSelected={async () => 1}
+        onExtractAll={vi.fn(async () => {})}
+        onPickArchive={async () => null}
+        onPickFolder={async () => null}
+        onChooseAnother={vi.fn()}
+        onErrorToast={vi.fn()}
+      />,
+    );
+
+    await screen.findByText("cover.png");
+    fireEvent.click(screen.getByText("cover.png"));
+    expect(screen.getByText("AABBCCDD")).toBeInTheDocument();
+    expect(screen.getByText("Store")).toBeInTheDocument();
+    expect(screen.getByText("95%")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Group by Type" }));
+    expect(screen.getByText("Images (1)")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Grid View" }));
+    expect(screen.getByRole("button", { name: "Grid View" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("browses Windows folders and extracts archives via right-click context menu", async () => {
+    const places: FsPlace[] = [
+      { label: "Downloads", path: "C:\\Users\\Demo\\Downloads", kind: "quickAccess" },
+    ];
+    const listing: DirectoryListing = {
+      path: "C:\\Users\\Demo\\Downloads",
+      parent: "C:\\Users\\Demo",
+      entries: [
+        {
+          name: "Subdir",
+          path: "C:\\Users\\Demo\\Downloads\\Subdir",
+          kind: "folder",
+          partsCount: 0,
+        },
+        {
+          name: "Bundle.zip",
+          path: "C:\\Users\\Demo\\Downloads\\Bundle.zip",
+          kind: "archive",
+          format: "ZIP",
+          partsCount: 1,
+          sizeBytes: 2048,
+          modifiedMs: 1734700000000,
+        },
+      ],
+    };
+    const onExtractFolderArchives = vi.fn();
+
+    renderWithMenu(
+      <ArchiveBrowser
+        target={null}
+        defaultPlace="smart"
+        defaultDelete={false}
+        onBrowseArchive={async () => SAMPLE_ARCHIVE}
+        onOpenEntry={async () => ({ kind: "opened", path: "", unlocked: true })}
+        onExtractSelected={async () => 1}
+        onExtractAll={vi.fn(async () => {})}
+        onPickArchive={async () => null}
+        onPickFolder={async () => null}
+        onChooseAnother={vi.fn()}
+        onErrorToast={vi.fn()}
+        onListPlaces={async () => places}
+        onListDirectory={async () => listing}
+        onExtractFolderArchives={onExtractFolderArchives}
+        onRevealInExplorer={async () => {}}
+      />,
+    );
+
+    const archiveRow = await screen.findByText("Bundle.zip");
+    fireEvent.contextMenu(archiveRow);
+
+    const extractItem = await screen.findByRole("menuitem", { name: "Extract Smart" });
+    fireEvent.click(extractItem);
+    expect(onExtractFolderArchives).toHaveBeenCalledWith(
+      ["C:\\Users\\Demo\\Downloads\\Bundle.zip"],
+      "smart",
+      false,
     );
   });
 });

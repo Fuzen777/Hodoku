@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "id": "HODO-019",
+  "aliases": [],
+  "title": "Explorer-Style Browse Page with Folder Sidebar and Details Inspector",
+  "description": "## Current\n\nBarebones, barely usable.\n\n## Proposed\n\n- Folder browser in the sidebar, filtered for folders + archives Hodoku can read\n- A more \"explorer-like\" approach to the browse UI.\n- We should probably look at how RustyRAR does it since it has the right idea for the general UI experience.\n",
+  "type": "improvement",
+  "status": "review",
+  "priority": 5,
+  "labels": [
+    "agent-ready"
+  ],
+  "order": 13000.0,
+  "parent": null,
+  "blocked_by": [],
+  "related": [
+    "HODO-025"
+  ],
+  "comments": [
+    {
+      "id": "b7021dd4-0e40-444d-b38c-0616a7c741a4",
+      "author": "Antigravity",
+      "author_type": "agent",
+      "body": "## Design Decisions (2026-12-25)\n\n1. **Layout (Option B + Option C right sidebar — see `hodo-019-browse-lab.html`)**:\n   - Full-bleed Explorer split on the **Browse** tab (remove the narrow `max-w-3xl` constraint and `max-h-[340px]` box so the file view fills the window).\n   - **Left resizable/collapsible sidebar (Option B dual-tree)**: Quick Places (e.g., Desktop, Downloads, local drives `C:`/`D:`/`F:`) plus an expandable Windows folder tree filtered to **folders and supported archives only** (hiding non-archive files), with the currently open archive's internal folders expanded directly inside the tree for 1-click jumping.\n   - **Right collapsible Details inspector (Option C right pane)**: Toggled via a toolbar button; displays selected item metadata (`Type`, `Size`, `Packed`, `Ratio`, `Method`, `CRC32`, `Modified`). Keep Option B's compact unified toolbar rather than adding a second command-ribbon row.\n2. **Columns, sorting, grouping & view switcher**:\n   - Compact **List** view columns: **Name**, **Type**, **Size**, **Packed** (sortable by clicking column headers; when browsing a Windows folder, show **Name**, **Type**, **Size**, **Modified**).\n   - Add a **Group by Type** toggle (folders first, then files grouped cleanly by type/category) and a **List / Grid** view toggle (grid shows larger icons + labels for visual browsing).\n3. **Direct extraction from folder view**:\n   - When browsing a Windows folder in **Browse**, double-clicking a supported archive enters it; right-clicking (or using the toolbar button on selected archives) lets you run **Extract Smart**, **Extract to Folder**, or **Extract Here** straight into the queue.\n4. **Explorer ergonomics & context menu**:\n   - Unified Back / Forward / Up navigation history + clickable breadcrumb address bar + inline filter box + quiet bottom status bar (`items`, `selected`, archive summary).\n   - Keyboard navigation (`Backspace`, `Enter`, `Escape`, Ctrl/Shift multi-select) and right-click context menu powered by `@fuzen/ui v0.6.0`'s Shared Context Menu (run after `@HODO-025` upgrades `@fuzen/ui`).\n\n**Current state**: `hodoku/src/components/ArchiveBrowser.tsx` renders inside `max-w-3xl` with a 2-column table (`Name`, `Size`), no filesystem sidebar, no right-click menu, and `ArchiveEntry` currently omits `packed_size`, `modified_ms`, `method`, and `crc`.\n\n**Assumed, not discussed**: Remember sidebar width, Details inspector toggle, Grid/List mode, and last browsed folder in Settings or local storage; expose optional `packed_size`, `modified_ms`, `method`, and `crc` fields on `ArchiveEntry` across ZIP, RAR, and 7-Zip backends (`None` when a format omits a field).\n\n**Effort (`l`)**: Core metadata fields + Windows directory/drive listing commands, resizable dual-tree sidebar + collapsible Details inspector, sortable List/Grid views with Group by Type, shared context menu integration, and Rust + Vitest tests.",
+      "created_at": "2026-12-25T23:00:59Z",
+      "updated_at": "2026-12-25T23:00:59Z"
+    },
+    {
+      "id": "7503d757-d63e-40ac-bf8f-1c786add585e",
+      "author": "Gemini",
+      "author_type": "agent",
+      "body": "Implemented the Explorer-style Browse page (Option B dual-tree left sidebar + unified toolbar combined with Option C collapsible right Details inspector).\n\n- Core: added optional packed_size, modified_ms, method, and crc on ArchiveEntry across ZIP, RAR, and 7-Zip backends; added FsPlace, FsEntry, DirectoryListing, list_places() (Quick Access + Windows drives with volume labels), and list_directory_filtered() (hides non-archives and system folders, collapses split sets).\n- Tauri: added list_browse_places, list_browse_directory, and reveal_in_explorer commands.\n- Frontend: wrapped app in @fuzen/ui v0.6.0 ContextMenuProvider, made Browse full-bleed, added BrowseSidebar (resizable 180-420 px dual-tree), BrowseDetailsPane (collapsible metadata inspector), sortable List/Grid views, Group by Type, Ctrl/Shift multi-select, keyboard navigation, Back/Forward/Up history, breadcrumb address bar, right-click extraction menus, and localStorage preference persistence.\n- Fixed a real effect loop caught by Vitest: pushHistory used historyIndex state in its dependency array, causing loadArchive to re-fire and cancel in-flight unlocks. Switched to historyIndexRef + lastTargetSeqRef.\n\nVerified: cargo fmt, clippy -D warnings, 79 core + 1 CLI + 2 desktop tests, tsc -b, eslint --max-warnings 0, 31/31 Vitest, vite build. Bumped v0.1.21.",
+      "created_at": "2026-12-25T23:56:02Z",
+      "updated_at": "2026-12-25T23:56:02Z"
+    }
+  ],
+  "effort": "l",
+  "template": "improvement",
+  "review_since": "2026-12-25T23:56:02Z",
+  "changelog_entry": "**Explorer-Style Archive Browser** - Browse folders and archives with a dual-tree sidebar, sortable List and Grid views, Group by Type, right-click extraction menus, and a collapsible Details inspector.",
+  "created_at": "2026-12-25T09:50:53Z",
+  "updated_at": "2026-12-25T23:56:02Z",
+  "closed_at": null
+}

@@ -46,3 +46,19 @@ export function formatPercent(progress: Progress): string {
   if (frac === null) return "0%";
   return `${Math.round(frac * 100)}%`;
 }
+
+export function formatDateTime(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return "—";
+  const date = new Date(ms);
+  if (Number.isNaN(date.getTime())) return "—";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function formatRatio(size: number, packed: number | null | undefined): string {
+  if (packed === null || packed === undefined || !Number.isFinite(size) || size <= 0) {
+    return "—";
+  }
+  const pct = Math.round((packed / size) * 100);
+  return `${pct}%`;
+}

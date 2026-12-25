@@ -7,7 +7,7 @@ import {
   Upload,
 } from "lucide-react";
 import { attachTooltipHost } from "@fuzen/ui/core";
-import { WhatsNewModal } from "@fuzen/ui/react";
+import { ContextMenuProvider, WhatsNewModal } from "@fuzen/ui/react";
 import { ThemeButton, TitleBar, watchOpenedNotifications } from "@fuzen/ui/tauri/react";
 import { api, isTauri } from "./api";
 import { resolveNotificationTab, type ActiveView } from "./notificationRouting";
@@ -107,27 +107,15 @@ function HodokuApp() {
 
   useEffect(() => {
     const detach = attachTooltipHost();
-    const onContextMenu = (event: MouseEvent) => {
-      const target = event.target;
-      if (
-        target instanceof HTMLInputElement ||
-        target instanceof HTMLTextAreaElement
-      ) {
-        return;
-      }
-      event.preventDefault();
-    };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.ctrlKey && event.key === ",") {
         event.preventDefault();
         setView("settings");
       }
     };
-    document.addEventListener("contextmenu", onContextMenu);
     document.addEventListener("keydown", onKeyDown);
     return () => {
       detach();
-      document.removeEventListener("contextmenu", onContextMenu);
       document.removeEventListener("keydown", onKeyDown);
     };
   }, []);
@@ -459,105 +447,124 @@ function HodokuApp() {
         }}
       />
 
-      <main className="flex-1 overflow-y-auto px-5 pt-4 pb-5">
-        <div className="mx-auto max-w-3xl flex flex-col gap-4">
-          <div className={view === "browse" ? "" : "hidden"}>
-            <ArchiveBrowser
-              target={browseTarget}
-              defaultPlace={settings.defaultPlace}
-              defaultDelete={settings.defaultDelete}
-              onBrowseArchive={(path, pw, save) => api.browseArchive(path, pw, save)}
-              onOpenEntry={(archivePath, entryIndex, pw, save) =>
-                api.openArchiveEntry(archivePath, entryIndex, pw, save)
-              }
-              onExtractSelected={handleExtractSelected}
-              onExtractAll={handleExtractAllFromBrowser}
-              onPickArchive={() => api.pickSingleArchive()}
-              onPickFolder={(defaultPath) => api.pickFolder(defaultPath)}
-              onChooseAnother={(path) => openInBrowser(path)}
-              onErrorToast={(msg) => toast.show({ tone: "error", title: msg })}
-            />
-          </div>
-
-          {view === "browse" ? null : view === "settings" && appInfo ? (
-            <SettingsView
-              appInfo={appInfo}
-              settings={settings}
-              contextMenuStatus={contextMenuStatus}
-              passwordsBase={passwordsBase}
-              passwordsPath={passwordsPath}
-              onSaveSettings={handleSaveSettings}
-              onSavePasswords={handleSavePasswords}
-              onOpenDataFolder={() => void api.openDataFolder()}
-              onOpenPasswordsFolder={() => void api.openPasswordsFolder()}
-              onOpenWhatsNew={() => setWhatsNewOpen(true)}
-            />
-          ) : isEmpty ? (
-            <div className="flex flex-col items-center justify-center rounded-[12px] border border-dashed border-line bg-surface px-6 py-16 text-center mt-6">
-              <Archive className="size-10 text-fg-muted mb-3" />
-              <h1 className="text-[20px] font-semibold text-fg">{strings.empty.title}</h1>
-              <p className="mt-1.5 max-w-sm text-sm text-fg-secondary">{strings.empty.body}</p>
-              <Button
-                variant="primary"
-                size="md"
-                className="mt-5"
-                onClick={() => void handleAddArchives()}
-              >
-                <FolderPlus className="size-4" />
-                {strings.empty.chooseFiles}
-              </Button>
-            </div>
-          ) : (
-            <>
-              {queue.staged.length > 0 && (
-                <StagedPanel
-                  key={`${settings.defaultPlace}-${settings.defaultDelete}`}
-                  staged={queue.staged}
-                  defaultPlace={settings.defaultPlace}
-                  defaultDelete={settings.defaultDelete}
-                  onPickFolder={() => api.pickFolder()}
-                  onBrowseArchive={openInBrowser}
-                  onRemoveStaged={(path) => void api.removeStaged(path)}
-                  onClearStaged={() => void api.clearStaged()}
-                  onExtract={handleExtractStaged}
-                />
-              )}
-
-              {queue.upfrontPrompt && (
-                <UpfrontPasswordCard
-                  prompt={queue.upfrontPrompt}
-                  onSubmit={(pw, save) => api.submitBatchPassword(pw, save)}
-                  onSkip={() => void api.skipBatchPasswords()}
-                />
-              )}
-
-              {queue.jobs.length > 0 && (
-                <QueueSection
-                  jobs={queue.jobs}
-                  hasExtracting={hasExtracting}
-                  hasPaused={hasPaused}
-                  hasFinished={hasFinished}
-                  onAddArchives={() => void handleAddArchives()}
-                  onPauseAll={() => void api.pauseAll()}
-                  onResumeAll={() => void api.resumeAll()}
-                  onClearFinished={() => void api.clearFinished()}
-                  onPause={(id) => void api.pauseJob(id)}
-                  onResume={(id) => void api.resumeJob(id)}
-                  onCancel={(id) => void api.cancelJob(id)}
-                  onRetry={(id) => void api.retryJob(id)}
-                  onRemove={(id) => void api.removeJob(id)}
-                  onOpenFolder={(path) => void api.openPath(path)}
-                  onSubmitPassword={(id, pw, save) => void api.submitPassword(id, pw, save)}
-                  onResolveConflict={(
-                    id: number,
-                    action: ConflictAction | null,
-                    applyToAll: boolean,
-                  ) => void api.resolveConflict(id, action, applyToAll)}
-                />
-              )}
-            </>
-          )}
+      <main
+        className={
+          view === "browse"
+            ? "flex flex-1 min-h-0 flex-col overflow-hidden"
+            : "flex-1 overflow-y-auto px-5 pt-4 pb-5"
+        }
+      >
+        <div
+          className={
+            view === "browse" ? "flex h-full min-h-0 flex-1 flex-col overflow-hidden" : "hidden"
+          }
+        >
+          <ArchiveBrowser
+            target={browseTarget}
+            defaultPlace={settings.defaultPlace}
+            defaultDelete={settings.defaultDelete}
+            onBrowseArchive={(path, pw, save) => api.browseArchive(path, pw, save)}
+            onOpenEntry={(archivePath, entryIndex, pw, save) =>
+              api.openArchiveEntry(archivePath, entryIndex, pw, save)
+            }
+            onExtractSelected={handleExtractSelected}
+            onExtractAll={handleExtractAllFromBrowser}
+            onPickArchive={() => api.pickSingleArchive()}
+            onPickFolder={(defaultPath) => api.pickFolder(defaultPath)}
+            onChooseAnother={(path) => openInBrowser(path)}
+            onErrorToast={(msg) => toast.show({ tone: "error", title: msg })}
+            onListPlaces={() => api.listBrowsePlaces()}
+            onListDirectory={(path) => api.listBrowseDirectory(path)}
+            onExtractFolderArchives={(paths, place, deleteAfter) => {
+              void api.enqueueArchives(paths, place, deleteAfter, null);
+              setView("extract");
+            }}
+            onRevealInExplorer={(path) => api.revealInExplorer(path)}
+          />
         </div>
+
+        {view === "browse" ? null : (
+          <div className="mx-auto max-w-3xl flex flex-col gap-4">
+            {view === "settings" && appInfo ? (
+              <SettingsView
+                appInfo={appInfo}
+                settings={settings}
+                contextMenuStatus={contextMenuStatus}
+                passwordsBase={passwordsBase}
+                passwordsPath={passwordsPath}
+                onSaveSettings={handleSaveSettings}
+                onSavePasswords={handleSavePasswords}
+                onOpenDataFolder={() => void api.openDataFolder()}
+                onOpenPasswordsFolder={() => void api.openPasswordsFolder()}
+                onOpenWhatsNew={() => setWhatsNewOpen(true)}
+              />
+            ) : isEmpty ? (
+              <div className="flex flex-col items-center justify-center rounded-[12px] border border-dashed border-line bg-surface px-6 py-16 text-center mt-6">
+                <Archive className="size-10 text-fg-muted mb-3" />
+                <h1 className="text-[20px] font-semibold text-fg">{strings.empty.title}</h1>
+                <p className="mt-1.5 max-w-sm text-sm text-fg-secondary">{strings.empty.body}</p>
+                <Button
+                  variant="primary"
+                  size="md"
+                  className="mt-5"
+                  onClick={() => void handleAddArchives()}
+                >
+                  <FolderPlus className="size-4" />
+                  {strings.empty.chooseFiles}
+                </Button>
+              </div>
+            ) : (
+              <>
+                {queue.staged.length > 0 && (
+                  <StagedPanel
+                    key={`${settings.defaultPlace}-${settings.defaultDelete}`}
+                    staged={queue.staged}
+                    defaultPlace={settings.defaultPlace}
+                    defaultDelete={settings.defaultDelete}
+                    onPickFolder={() => api.pickFolder()}
+                    onBrowseArchive={openInBrowser}
+                    onRemoveStaged={(path) => void api.removeStaged(path)}
+                    onClearStaged={() => void api.clearStaged()}
+                    onExtract={handleExtractStaged}
+                  />
+                )}
+
+                {queue.upfrontPrompt && (
+                  <UpfrontPasswordCard
+                    prompt={queue.upfrontPrompt}
+                    onSubmit={(pw, save) => api.submitBatchPassword(pw, save)}
+                    onSkip={() => void api.skipBatchPasswords()}
+                  />
+                )}
+
+                {queue.jobs.length > 0 && (
+                  <QueueSection
+                    jobs={queue.jobs}
+                    hasExtracting={hasExtracting}
+                    hasPaused={hasPaused}
+                    hasFinished={hasFinished}
+                    onAddArchives={() => void handleAddArchives()}
+                    onPauseAll={() => void api.pauseAll()}
+                    onResumeAll={() => void api.resumeAll()}
+                    onClearFinished={() => void api.clearFinished()}
+                    onPause={(id) => void api.pauseJob(id)}
+                    onResume={(id) => void api.resumeJob(id)}
+                    onCancel={(id) => void api.cancelJob(id)}
+                    onRetry={(id) => void api.retryJob(id)}
+                    onRemove={(id) => void api.removeJob(id)}
+                    onOpenFolder={(path) => void api.openPath(path)}
+                    onSubmitPassword={(id, pw, save) => void api.submitPassword(id, pw, save)}
+                    onResolveConflict={(
+                      id: number,
+                      action: ConflictAction | null,
+                      applyToAll: boolean,
+                    ) => void api.resolveConflict(id, action, applyToAll)}
+                  />
+                )}
+              </>
+            )}
+          </div>
+        )}
       </main>
 
       {dragging && (
@@ -575,7 +582,7 @@ function HodokuApp() {
         mode="history"
         appName={strings.appName}
         appIcon={<img src="/favicon.svg" alt="" className="size-10 rounded-[8px]" />}
-        currentVersion={appInfo?.version ?? "0.1.20"}
+        currentVersion={appInfo?.version ?? "0.1.21"}
         releases={[]}
         onClose={() => setWhatsNewOpen(false)}
       />
@@ -585,9 +592,11 @@ function HodokuApp() {
 
 export function App() {
   return (
-    <ToastProvider>
-      <HodokuApp />
-    </ToastProvider>
+    <ContextMenuProvider suppressNativeMenu allowEditableNativeMenu>
+      <ToastProvider>
+        <HodokuApp />
+      </ToastProvider>
+    </ContextMenuProvider>
   );
 }
 export default App;
