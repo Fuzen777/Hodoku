@@ -1,5 +1,4 @@
-//! Applies Hodoku's theme and Windows DWM backdrop effects (`Off`, `Mica`, `MicaAlt`, `Acrylic`,
-//! `AcrylicAlt`).
+//! Applies Hodoku's theme and Windows DWM backdrop effects (`Solid`, `Mica`, `MicaAlt`, `Acrylic`).
 
 use std::sync::Mutex;
 
@@ -30,7 +29,7 @@ impl BackdropState {
                 mica_alt: system::supports_mica_alt(build),
                 acrylic: system::supports_acrylic(build),
             },
-            active: Mutex::new(WindowBackdrop::Off),
+            active: Mutex::new(WindowBackdrop::Solid),
         }
     }
 
@@ -44,12 +43,11 @@ impl BackdropState {
         requested: WindowBackdrop,
     ) -> WindowBackdrop {
         let target = match requested {
-            WindowBackdrop::Off => WindowBackdrop::Off,
+            WindowBackdrop::Solid => WindowBackdrop::Solid,
             WindowBackdrop::Mica if self.support.mica => WindowBackdrop::Mica,
             WindowBackdrop::MicaAlt if self.support.mica_alt => WindowBackdrop::MicaAlt,
             WindowBackdrop::Acrylic if self.support.acrylic => WindowBackdrop::Acrylic,
-            WindowBackdrop::AcrylicAlt if self.support.acrylic => WindowBackdrop::AcrylicAlt,
-            _ => WindowBackdrop::Off,
+            _ => WindowBackdrop::Solid,
         };
 
         let mut active = self
@@ -61,26 +59,26 @@ impl BackdropState {
         }
 
         match *active {
-            WindowBackdrop::Off => {}
+            WindowBackdrop::Solid => {}
             WindowBackdrop::Mica => {
                 let _ = window_vibrancy::clear_mica(window);
             }
             WindowBackdrop::MicaAlt => {
                 let _ = window_vibrancy::clear_tabbed(window);
             }
-            WindowBackdrop::Acrylic | WindowBackdrop::AcrylicAlt => {
+            WindowBackdrop::Acrylic => {
                 let _ = window_vibrancy::clear_acrylic(window);
             }
         }
 
         let applied = match target {
-            WindowBackdrop::Off => WindowBackdrop::Off,
+            WindowBackdrop::Solid => WindowBackdrop::Solid,
             WindowBackdrop::Mica => {
                 if window_vibrancy::apply_mica(window, None).is_ok() {
                     WindowBackdrop::Mica
                 } else {
                     let _ = window_vibrancy::clear_mica(window);
-                    WindowBackdrop::Off
+                    WindowBackdrop::Solid
                 }
             }
             WindowBackdrop::MicaAlt => {
@@ -88,7 +86,7 @@ impl BackdropState {
                     WindowBackdrop::MicaAlt
                 } else {
                     let _ = window_vibrancy::clear_tabbed(window);
-                    WindowBackdrop::Off
+                    WindowBackdrop::Solid
                 }
             }
             WindowBackdrop::Acrylic => {
@@ -96,15 +94,7 @@ impl BackdropState {
                     WindowBackdrop::Acrylic
                 } else {
                     let _ = window_vibrancy::clear_acrylic(window);
-                    WindowBackdrop::Off
-                }
-            }
-            WindowBackdrop::AcrylicAlt => {
-                if window_vibrancy::apply_acrylic(window, Some((18, 18, 18, 165))).is_ok() {
-                    WindowBackdrop::AcrylicAlt
-                } else {
-                    let _ = window_vibrancy::clear_acrylic(window);
-                    WindowBackdrop::Off
+                    WindowBackdrop::Solid
                 }
             }
         };

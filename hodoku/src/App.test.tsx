@@ -1,7 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { JobRow } from "./components/JobRow";
+import { SettingsView } from "./components/SettingsView";
 import { StagedPanel } from "./components/StagedPanel";
+import { applyBackdrop } from "./theme";
 import type { JobSnapshot } from "./types";
 
 function baseJob(overrides: Partial<JobSnapshot> = {}): JobSnapshot {
@@ -112,5 +114,48 @@ describe("JobRow prompts", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: /Apply to All/i }));
     fireEvent.click(screen.getByRole("button", { name: "Keep Both" }));
     expect(onResolveConflict).toHaveBeenCalledWith(1, "keepBoth", true);
+  });
+});
+
+describe("Backdrop options", () => {
+  it("applies solid backdrop attribute and offers Solid/Mica/Mica Alt/Acrylic", () => {
+    applyBackdrop("solid");
+    expect(document.documentElement.getAttribute("data-backdrop")).toBe("solid");
+
+    render(
+      <SettingsView
+        appInfo={{
+          version: "0.1.8",
+          portable: false,
+          dataFolder: "C:\\Data",
+          passwordsFile: "C:\\Data\\archive-passwords.txt",
+          backdropSupport: { mica: true, micaAlt: true, acrylic: true },
+        }}
+        settings={{
+          defaultPlace: "smart",
+          defaultDelete: false,
+          showWindowAfterSecs: 3,
+          contextMenu: { enabled: null, useSubmenu: true, entries: [] },
+          appearance: { theme: "light", backdrop: "solid" },
+          whatsNew: { autoOpen: true },
+          lastRunVersion: null,
+        }}
+        contextMenuStatus={{ registered: false, ownedByThisCopy: false, holderPath: null }}
+        passwordsBase={[]}
+        passwordsPath="C:\\Data\\archive-passwords.txt"
+        onSaveSettings={async () => {}}
+        onSavePasswords={async () => {}}
+        onOpenDataFolder={vi.fn()}
+        onOpenPasswordsFolder={vi.fn()}
+        onOpenWhatsNew={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Solid" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mica" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mica Alt" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Acrylic" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Off" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Acrylic Alt" })).not.toBeInTheDocument();
   });
 });

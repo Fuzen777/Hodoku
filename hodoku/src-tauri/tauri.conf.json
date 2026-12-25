@@ -23,7 +23,6 @@
         "visible": false,
         "transparent": true,
         "decorations": false,
-        "backgroundColor": "#111111",
         "dragDropEnabled": true
       }
     ],

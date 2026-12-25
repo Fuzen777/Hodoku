@@ -23,8 +23,16 @@
       "author": "Fuzen",
       "author_type": "human",
       "ran_at": "2026-12-25T05:57:37Z"
+    },
+    {
+      "id": "92a6e1c9-f63a-4976-9c05-368dbf3a8a55",
+      "result": "partial",
+      "evidence": "Fixed root cause of Solid Light Mode transparency bug at v0.1.8: renamed Off -> Solid (alias \"off\"), removed Acrylic Alt (alias \"acrylicAlt\" -> Acrylic), aligned data-backdrop=\"solid\" across settings/theme/CSS with opaque default body background, and removed hardcoded #111111 backgroundColor in tauri.conf.json. Verified: 63 core + 1 CLI + 1 desktop + 7 Vitest + Vite build. Ready for Fuzen re-check in Light and Dark modes across Solid, Mica, Mica Alt, and Acrylic.",
+      "author": "Antigravity",
+      "author_type": "agent",
+      "ran_at": "2026-12-25T06:48:07Z"
     }
   ],
   "created_at": "2026-12-25T03:47:38Z",
-  "updated_at": "2026-12-25T05:57:37Z"
+  "updated_at": "2026-12-25T06:48:07Z"
 }

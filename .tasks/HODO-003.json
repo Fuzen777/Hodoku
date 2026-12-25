@@ -5,7 +5,7 @@
   "title": "Extraction Window (v1)",
   "description": "## Goal\n\nA small window to extract archives.\n\n## Behavior\n\n- Built with Tauri and Fuzen-UI.\n- Archives dropped on it or opened with it join a queue, with progress for each.\n- Extract, and Extract & Delete, which sends the archive to the Recycle Bin only once everything is extracted.\n- Saved passwords are tried before asking; a typed password that works can be saved.\n\n## Out of Scope\n\nBrowsing inside archives and creating archives.\n\n## Notes\n\n- **Asked by Fuzen:** a small RustyRAR-like app, with extract and delete and remembered passwords (APPS-014).\n- **Proposed by Claude, not confirmed:** Tauri with Fuzen-UI, the queue, and the Recycle Bin rather than a permanent delete.\n- Needs a grill before it is agent-ready.\n",
   "type": "feature",
-  "status": "current",
+  "status": "review",
   "priority": 5,
   "labels": [
     "agent-ready"
@@ -71,13 +71,21 @@
       "body": "## Design Decisions (2026-12-25 — Check Feedback Fixes)\n\n1. **Backdrop naming & options**: Rename `Off` → `Solid` (keep `#[serde(alias = \"off\")]` for saved settings compatibility) and remove `Acrylic Alt` (keep `Solid`, `Mica`, `Mica Alt`, `Acrylic`, with `#[serde(alias = \"acrylicAlt\")]` mapped to `Acrylic`).\n2. **Solid Light Mode & transparency bug**: Fix `data-backdrop` mismatch (`index.css` matched `data-backdrop=\"solid\"` while `theme.ts` wrote `\"off\"`, leaving `body` transparent over the `#111111` native window). Ensure `Solid` renders an opaque theme-matched background in both Light and Dark modes (CSS `body` background + native window background color so transparency never lingers when switching back to `Solid`).\n\n**Current state**: `hodoku/src/index.css` line 87 uses `:root[data-backdrop=\"solid\"] body` while `hodoku/core/src/settings.rs`, `hodoku/src/types.ts`, `hodoku/src-tauri/src/appearance.rs`, and `hodoku/src/theme.ts` use `Off`/`off` and `AcrylicAlt`/`acrylicAlt`.\n\n**Effort (`l` overall; `xs` remaining delta)**: Targeted enum/CSS/appearance cleanup and test updates.",
       "created_at": "2026-12-25T06:09:24Z",
       "updated_at": "2026-12-25T06:09:24Z"
+    },
+    {
+      "id": "7ea8cd0f-6105-4724-a922-8550f7759125",
+      "author": "Antigravity",
+      "author_type": "agent",
+      "body": "## Check Feedback Fixes (2026-12-25, v0.1.8)\n\n- **Root cause**: `index.css` matched `:root[data-backdrop=\"solid\"] body` while `theme.ts` wrote `data-backdrop=\"off\"`, leaving `body` transparent over the hardcoded `#111111` native window background.\n- **Changes**: Renamed `Off` → `Solid` (with `#[serde(alias = \"off\")]`), dropped `Acrylic Alt` (with `#[serde(alias = \"acrylicAlt\")]` mapping to `Acrylic`), kept `Solid` / `Mica` / `Mica Alt` / `Acrylic`, set opaque default `body { background-color: var(--color-page); }`, refined Acrylic surface opacity, and removed hardcoded `backgroundColor: \"#111111\"` from `tauri.conf.json` (window stays hidden until first painted frame).\n- **Verification**: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (63 core + 1 CLI + 1 desktop), `npm run check` (7 Vitest tests incl. backdrop alias + Settings options test), and `npm run build` all passed cleanly. Moved back to `review`.",
+      "created_at": "2026-12-25T06:48:07Z",
+      "updated_at": "2026-12-25T06:48:07Z"
     }
   ],
   "effort": "l",
   "template": "feature",
-  "review_since": "2026-12-25T03:47:39Z",
+  "review_since": "2026-12-25T06:48:07Z",
   "changelog_entry": "**Extraction Window** - Adds Hodoku's desktop window with drag-and-drop queuing, Smart/Folder/Here placement, Recycle Bin delete, inline password and conflict prompts, smart quick-job hiding, and Settings.",
   "created_at": "2026-12-24T23:07:09Z",
-  "updated_at": "2026-12-25T06:46:18Z",
+  "updated_at": "2026-12-25T06:48:07Z",
   "closed_at": null
 }

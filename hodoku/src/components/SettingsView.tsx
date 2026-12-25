@@ -61,7 +61,7 @@ export function SettingsView({
   };
 
   const backdropOptions = [
-    { value: "off" as const, label: strings.settings.backdropOff },
+    { value: "solid" as const, label: strings.settings.backdropSolid },
     {
       value: "mica" as const,
       label: strings.settings.backdropMica,
@@ -77,12 +77,6 @@ export function SettingsView({
     {
       value: "acrylic" as const,
       label: strings.settings.backdropAcrylic,
-      disabled: !appInfo.backdropSupport.acrylic,
-      tooltip: appInfo.backdropSupport.acrylic ? undefined : strings.settings.backdropUnavailable,
-    },
-    {
-      value: "acrylicAlt" as const,
-      label: strings.settings.backdropAcrylicAlt,
       disabled: !appInfo.backdropSupport.acrylic,
       tooltip: appInfo.backdropSupport.acrylic ? undefined : strings.settings.backdropUnavailable,
     },

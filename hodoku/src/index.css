@@ -90,8 +90,7 @@
 
 :root[data-backdrop="mica"],
 :root[data-backdrop="micaAlt"],
-:root[data-backdrop="acrylic"],
-:root[data-backdrop="acrylicAlt"] {
+:root[data-backdrop="acrylic"] {
   --color-page: transparent;
   --color-surface: light-dark(rgb(255 255 255 / 0.65), rgb(255 255 255 / 0.04));
   --color-control: light-dark(rgb(0 0 0 / 0.055), rgb(255 255 255 / 0.075));
@@ -99,10 +98,13 @@
   --color-line: light-dark(rgb(0 0 0 / 0.12), rgb(255 255 255 / 0.14));
 }
 
+:root[data-backdrop="acrylic"] {
+  --color-surface: light-dark(rgb(255 255 255 / 0.72), rgb(20 20 20 / 0.68));
+}
+
 :root[data-backdrop="mica"] body,
 :root[data-backdrop="micaAlt"] body,
-:root[data-backdrop="acrylic"] body,
-:root[data-backdrop="acrylicAlt"] body {
+:root[data-backdrop="acrylic"] body {
   background-color: transparent;
 }
 
@@ -115,6 +117,10 @@ body,
   font-family: var(--font-sans);
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
+}
+
+body {
+  background-color: var(--color-page);
 }
 
 .fui-theme-button {

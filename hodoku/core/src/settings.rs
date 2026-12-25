@@ -30,11 +30,12 @@ pub enum Theme {
 #[serde(rename_all = "camelCase")]
 pub enum WindowBackdrop {
     #[default]
-    Off,
+    #[serde(alias = "off")]
+    Solid,
     Mica,
     MicaAlt,
+    #[serde(alias = "acrylicAlt")]
     Acrylic,
-    AcrylicAlt,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -394,5 +395,18 @@ mod tests {
         }
         .normalized();
         assert!(all_off.entries.iter().all(|e| !e.enabled));
+    }
+
+    #[test]
+    fn backdrop_aliases_map_legacy_values() {
+        assert_eq!(WindowBackdrop::default(), WindowBackdrop::Solid);
+        let from_off: WindowBackdrop = serde_json::from_str(r#""off""#).unwrap();
+        assert_eq!(from_off, WindowBackdrop::Solid);
+        let from_acrylic_alt: WindowBackdrop = serde_json::from_str(r#""acrylicAlt""#).unwrap();
+        assert_eq!(from_acrylic_alt, WindowBackdrop::Acrylic);
+        assert_eq!(
+            serde_json::to_string(&WindowBackdrop::Solid).unwrap(),
+            r#""solid""#
+        );
     }
 }

@@ -5,7 +5,7 @@
   "title": "Archive Passwords Pill List and Autosave",
   "description": "",
   "type": "improvement",
-  "status": "pending",
+  "status": "current",
   "priority": 5,
   "labels": [
     "agent-ready"
@@ -26,6 +26,6 @@
   "effort": "s",
   "template": "improvement",
   "created_at": "2026-12-25T05:46:40Z",
-  "updated_at": "2026-12-25T06:31:10Z",
+  "updated_at": "2026-12-25T06:48:08Z",
   "closed_at": null
 }

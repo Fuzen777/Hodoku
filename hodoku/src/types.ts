@@ -1,7 +1,7 @@
 export type UnpackPlace = "smart" | "archiveFolder" | "inPlace";
 export type ConflictAction = "replace" | "skip" | "keepBoth";
 export type Theme = "auto" | "light" | "dark";
-export type WindowBackdrop = "off" | "mica" | "micaAlt" | "acrylic" | "acrylicAlt";
+export type WindowBackdrop = "solid" | "mica" | "micaAlt" | "acrylic";
 
 export interface BackdropSupport {
   mica: boolean;

@@ -21,7 +21,7 @@
 
 ## Extraction Window (v1)
 
-- Frameless Tauri 2 + React 19 window with shared `@fuzen/ui` title bar, Snap Layouts, theme switcher (Auto/Light/Dark), and Windows backdrop switcher (Off, Mica, Mica Alt, Acrylic, Acrylic Alt).
+- Frameless Tauri 2 + React 19 window with shared `@fuzen/ui` title bar, Snap Layouts, theme switcher (Auto/Light/Dark), and Windows backdrop switcher (Solid, Mica, Mica Alt, Acrylic).
 - Single-instance handoff: archives opened or dropped join the same running instance.
 - Double-clicking or dropping archives stages them with `Smart` / `Folder` / `Here`, output folder picker, and `Delete Archive After Extracting` (moves to Recycle Bin only when nothing was skipped).
 - Per-drive extraction queue with live progress bars, speed, ETA, Pause/Resume, Cancel, Retry, and `Open Folder`.
