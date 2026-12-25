@@ -31,11 +31,19 @@
       "body": "## Design Decisions (2026-12-25)\n\n1. **Command line** (Fuzen's choice): in v1. A windowless `hodoku` command on the same engine, usable from scripts such as `Extract-Archives.ps1`.\n2. **Name conflicts** (Fuzen's choice): ask each time, with Replace, Skip or Keep Both and an Apply to All box. The queue waits for the answer. Keep Both numbers the new one, \"Album (2)\". The engine reports the conflict to its caller and never decides alone.\n\n## Current State\n\n**Tsundoku, `core/src/unpack/`:**\n- `sets.rs` finds an archive's parts by name (`.part1.rar`, `.rar` + `.r00`, `.7z.001`, `.zip.001`). Spanned zips (`.z01` + `.zip`) are recognised but not unpacked.\n- `mod.rs`: `unpack` tries no password, then each one; `attempt` lists, checks room, unpacks into a work folder on the archive's drive, then moves the result into place. `UnpackProblem` holds the distinct failure causes.\n- `files.rs`: `safe_relative` makes names safe, `put_beside` places the result (`UnpackPlace`: Smart, ArchiveFolder, InPlace). It numbers a taken name by itself (`free_folder_name`, `downloads::free_name`), so this is where the conflict question has to go.\n- To cut when copying: `cancel`, `debug_log`, `room`, `rules::without_refused_characters`, `settings`, `sync`, `downloads`, `metadata` and the `ts_rs` exports.\n- `zips.rs` takes names from the `zip` crate, which reads names without the UTF-8 flag as CP437, so Shift-JIS names would come out garbled (read in the code, not tested).\n\n**Kotodama:**\n- `services/archive_extraction_service.py` runs the bundled `7z.exe x`, with `-mcp=932` for `.zip` only (it fails on `.7z`).\n- `routers/files.py`, `_classify_7z_output`, maps 7-Zip's English output to causes: a base for the 7-Zip side here.\n- `services/os_clutter.py`, `EXTRACT_EXCLUDES`, lists the system clutter.\n\n**Benchmark:** see @APPS-014.\n\n## Assumed\n\nListed to Fuzen without objection, as reported by the project's assistant:\n- Starts from a copy of Tsundoku's code, which stays untouched.\n- Zip and rar go through its libraries; 7-Zip, bundled with Hodoku, does the rest.\n- Unpacks into a temporary folder on the destination's drive. Nothing is left behind on failure or cancel, and the archive is kept.\n- With delete on, the archive and all its parts go to the Recycle Bin only after everything is extracted.\n- `Thumbs.db`, `.DS_Store` and `__MACOSX` are skipped; `desktop.ini` is kept.\n- Archives inside archives stay packed.\n- Old Japanese zip names are detected.\n- Opens zip, 7z, rar, tar and its compressed variants, iso, cab and similar. `.exe`, `.docx` and the like are refused.\n- Free space is checked first.\n\nProposed by Claude, being told to Fuzen now:\n- Replace sends the old file to the Recycle Bin. For a folder, that means the whole old folder; the two are not merged.\n- If anything was skipped, the archive isn't deleted.\n- On the command line, a conflict asks in a terminal. Scripts pass an option, and Keep Both is the default when nobody can answer.\n\n## Effort (`l`)\n\nThe copied code covers zip, rar, split parts, passwords and safe names. New work: running 7-Zip and reading its progress and errors, asking about conflicts, Japanese names, the clutter filter and the command line.",
       "created_at": "2026-12-25T00:21:42Z",
       "updated_at": "2026-12-25T00:21:42Z"
+    },
+    {
+      "id": "3c6b91da-f783-4fb1-98b4-dc271664224e",
+      "author": "Claude",
+      "author_type": "agent",
+      "body": "## Layout (2026-12-25)\n\nThe engine is a Rust library with no interface code, laid out like Tsundoku's `core`. The `hodoku` command is a small separate program on top of it.\n\nThe window's stack, Tauri + React (Fuzen's choice), is recorded on @HODO-003.",
+      "created_at": "2026-12-25T02:27:23Z",
+      "updated_at": "2026-12-25T02:27:23Z"
     }
   ],
   "effort": "l",
   "template": "feature",
   "created_at": "2026-12-24T23:07:09Z",
-  "updated_at": "2026-12-25T00:21:42Z",
+  "updated_at": "2026-12-25T02:27:23Z",
   "closed_at": null
 }
