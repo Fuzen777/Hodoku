@@ -8,7 +8,7 @@ mod joined;
 mod rar;
 pub mod sets;
 mod sevenz_cli;
-mod zips;
+pub mod zips;
 
 #[cfg(test)]
 mod tests;

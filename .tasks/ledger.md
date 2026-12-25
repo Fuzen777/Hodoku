@@ -8,3 +8,7 @@
 
 - **HODO-002** - **Unpacking Engine & CLI** - Extracts zip, rar, 7z, tar, iso, cab, and split archives from Rust or the windowless hodoku command line, with password lists, conflict prompts, and progress.
 - **HODO-001** - **Archive Passwords** - Stores archive passwords in a plain-text list under LocalAppData, trying the most recently used first.
+
+### Improved
+
+- **HODO-011** - **Faster Large ZIP Extraction** - Unpacks large files inside ZIP archives in parallel while keeping small files sequential.

@@ -10,7 +10,7 @@
 
 ## Unpacking Engine and Command Line
 
-- Extracts ZIP/CBZ via `zip`, RAR/CBR (RAR 4 and 5) via `unrar_sys`, and 7z, compressed tarballs (`.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz`, `.tar.zst`, …), ISO, CAB, WIM, spanned ZIPs (`.z01` + `.zip`), and other formats via bundled `7z.exe`.
+- Extracts ZIP/CBZ via `zip` (unpacking large entries >= 4 MiB in parallel while keeping small files sequential), RAR/CBR (RAR 4 and 5) via `unrar_sys`, and 7z, compressed tarballs (`.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz`, `.tar.zst`, …), ISO, CAB, WIM, spanned ZIPs (`.z01` + `.zip`), and other formats via bundled `7z.exe`.
 - Refuses non-archive executables and container documents (`.exe`, `.dll`, `.docx`, `.epub`, `.jar`, …).
 - Groups split archive parts automatically (`.part1.rar`, `.rar` + `.r00`, `.7z.001`, `.zip.001`, `.z01` + `.zip`).
 - Automatically detects and decodes legacy Japanese Shift-JIS (CP932) ZIP filenames, including `0x5C` trail bytes.

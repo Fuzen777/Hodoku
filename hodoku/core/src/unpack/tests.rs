@@ -814,3 +814,159 @@ fn no_room_damaged_and_cancel_leave_nothing_behind() {
         UnpackProblem::Damaged { .. }
     ));
 }
+
+fn make_large_blob(len: usize, seed: u8) -> Vec<u8> {
+    let mut buf = vec![seed; len];
+    // Stamp unique markers so corruption, truncation, or swapped entries cannot pass silently.
+    for (pos, byte) in [seed, seed.wrapping_add(17), seed.wrapping_add(91), 0xA5]
+        .into_iter()
+        .enumerate()
+    {
+        if pos < len {
+            buf[pos] = byte;
+        }
+        if len > pos {
+            buf[len - 1 - pos] = byte ^ 0x5A;
+        }
+    }
+    buf
+}
+
+#[test]
+fn parallel_large_zip_extracts_plain_and_mixed_with_exact_progress() {
+    let folder = TempDir::new().unwrap();
+    let zip = folder.path().join("MixedLarge.zip");
+    let big_size = (zips::DEFAULT_PARALLEL_ENTRY_MIN_BYTES as usize) + 200_000;
+    let big_a = make_large_blob(big_size, 0x11);
+    let big_b = make_large_blob(big_size, 0x22);
+    let big_c = make_large_blob(big_size, 0x33);
+
+    let mut small_names = Vec::new();
+    let mut small_data = Vec::new();
+    for i in 0..20_u8 {
+        small_names.push(format!("small/item_{i:02}.bin"));
+        small_data.push(vec![i; 1024]);
+    }
+
+    let mut writer = ZipWriter::new(File::create(&zip).unwrap());
+    let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    for (name, data) in [
+        ("big/one.bin", big_a.as_slice()),
+        ("big/two.bin", big_b.as_slice()),
+        ("three.bin", big_c.as_slice()),
+    ] {
+        writer.start_file(name, opts).unwrap();
+        writer.write_all(data).unwrap();
+    }
+    for (name, data) in small_names.iter().zip(small_data.iter()) {
+        writer.start_file(name, opts).unwrap();
+        writer.write_all(data).unwrap();
+    }
+    writer.finish().unwrap();
+
+    let set = the_set(std::slice::from_ref(&zip));
+    let work_folder = temp_work_folder_in(folder.path());
+    let mut last_progress = Progress::default();
+    let unpacked = unpack(
+        &Request {
+            set: &set,
+            passwords: &[],
+            place: UnpackPlace::ArchiveFolder,
+            target_folder: None,
+            work_folder: &work_folder,
+            disks: &ROOMY,
+            cancel: &CancelToken::new(),
+            pause: &PauseToken::new(),
+            seven_zip_path: None,
+        },
+        &mut |p| last_progress = p,
+        &mut keep_both,
+    )
+    .unwrap();
+
+    let out = &unpacked.placed;
+    assert_eq!(fs::read(out.join("big/one.bin")).unwrap(), big_a);
+    assert_eq!(fs::read(out.join("big/two.bin")).unwrap(), big_b);
+    assert_eq!(fs::read(out.join("three.bin")).unwrap(), big_c);
+    for (name, data) in small_names.iter().zip(small_data.iter()) {
+        assert_eq!(fs::read(out.join(name)).unwrap(), *data);
+    }
+
+    let expected_bytes = (big_size as u64) * 3 + 20 * 1024;
+    let expected_files = 23_u64;
+    assert_eq!(last_progress.bytes_total, expected_bytes);
+    assert_eq!(last_progress.bytes_done, expected_bytes);
+    assert_eq!(last_progress.files_total, expected_files);
+    assert_eq!(last_progress.files_done, expected_files);
+}
+
+#[test]
+fn parallel_large_zip_encrypted_aes256_and_wrong_password() {
+    let folder = TempDir::new().unwrap();
+    let zip = folder.path().join("SecretLarge.zip");
+    let big_size = (zips::DEFAULT_PARALLEL_ENTRY_MIN_BYTES as usize) + 64_000;
+    let big_a = make_large_blob(big_size, 0x44);
+    let big_b = make_large_blob(big_size, 0x55);
+
+    make_zip(
+        &zip,
+        &[("first.bin", &big_a), ("second.bin", &big_b)],
+        Some("correct-horse"),
+    );
+
+    let set = the_set(std::slice::from_ref(&zip));
+    let wrong = problem_of(run(&set, &["wrong-password"], folder.path()));
+    assert!(matches!(wrong, UnpackProblem::WrongPassword { .. }));
+    assert_eq!(tree(folder.path()), ["SecretLarge.zip"]);
+
+    let unpacked = run(&set, &["correct-horse"], folder.path()).unwrap();
+    assert_eq!(fs::read(unpacked.placed.join("first.bin")).unwrap(), big_a);
+    assert_eq!(fs::read(unpacked.placed.join("second.bin")).unwrap(), big_b);
+}
+
+#[test]
+fn parallel_large_zip_cancel_leaves_nothing_behind() {
+    let folder = TempDir::new().unwrap();
+    let zip = folder.path().join("CancelLarge.zip");
+    let big_size = (zips::DEFAULT_PARALLEL_ENTRY_MIN_BYTES as usize) + 64_000;
+    let big_a = make_large_blob(big_size, 0x66);
+    let big_b = make_large_blob(big_size, 0x77);
+    let big_c = make_large_blob(big_size, 0x88);
+
+    make_zip(
+        &zip,
+        &[
+            ("small.txt", b"trigger-cancel"),
+            ("a.bin", &big_a),
+            ("b.bin", &big_b),
+            ("c.bin", &big_c),
+        ],
+        None,
+    );
+
+    let set = the_set(std::slice::from_ref(&zip));
+    let cancel = CancelToken::new();
+    let cancel_in_cb = cancel.clone();
+    let work_folder = temp_work_folder_in(folder.path());
+    let result = unpack(
+        &Request {
+            set: &set,
+            passwords: &[],
+            place: UnpackPlace::ArchiveFolder,
+            target_folder: None,
+            work_folder: &work_folder,
+            disks: &ROOMY,
+            cancel: &cancel,
+            pause: &PauseToken::new(),
+            seven_zip_path: None,
+        },
+        &mut |p| {
+            if p.bytes_done > 0 {
+                cancel_in_cb.cancel();
+            }
+        },
+        &mut keep_both,
+    );
+    assert_eq!(result, Err(UnpackError::Cancelled));
+    assert_eq!(tree(folder.path()), ["CancelLarge.zip"]);
+}

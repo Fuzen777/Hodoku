@@ -276,6 +276,30 @@ impl<'a> Output<'a> {
     pub(super) fn wait_ready(&self) -> bool {
         self.pause.wait_if_paused(self.cancel)
     }
+
+    pub(super) fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    pub(super) fn cancel_token(&self) -> &CancelToken {
+        self.cancel
+    }
+
+    pub(super) fn pause_token(&self) -> &PauseToken {
+        self.pause
+    }
+
+    pub(super) fn counters(&self) -> (u64, u64) {
+        (self.bytes_done, self.files_done)
+    }
+
+    pub(super) fn set_counters(&mut self, bytes_done: u64, files_done: u64) {
+        if self.bytes_done != bytes_done || self.files_done != files_done {
+            self.bytes_done = bytes_done;
+            self.files_done = files_done;
+            self.emit_progress();
+        }
+    }
 }
 
 impl EntryFile {

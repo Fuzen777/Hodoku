@@ -5,7 +5,7 @@
   "title": "Faster Large Zips",
   "description": "## Current\n\nZip entries are unpacked one at a time.\n\n## Proposed\n\nUnpack several entries at once, only when they are large files.\n\n## Notes\n\n- **Proposed by Claude, not confirmed:** all of it, from the APPS-014 benchmark: unpacking in parallel, RustyRAR took 0.53 s on a zip of large audio files against 1.18 s for Tsundoku's library, but 20.41 s against 10.34 s on 13,688 small files. That parallel work is the cause is likely, not proven.\n- Needs a grill before it is agent-ready.\n",
   "type": "improvement",
-  "status": "pending",
+  "status": "done",
   "priority": 5,
   "labels": [
     "agent-ready"
@@ -23,11 +23,20 @@
       "body": "## Design Decisions (2026-12-25)\n\nNo decision was left open for Fuzen. Listed to them as an assumption, without objection as reported by the project's assistant:\n\n1. **When:** after v1's engine (@HODO-002).\n2. **What:** unpack several entries at once only for large files. The size limit is found by timing, and small files keep the one-at-a-time method.\n\n**Current state**: Tsundoku's `zips.rs`, which the engine copies, unpacks entries one after another. RustyRAR unpacks them in parallel with one archive handle per thread: 0.53 s against 1.18 s on 4 MP3s and a few images, but 20.41 s against 10.34 s on 13,688 small files (@APPS-014). Whether the parallel work itself causes the small-file slowdown wasn't tested.\n\n**Assumed, not discussed**: time it with Defender on, as on Fuzen's PC. If no limit gives a clear gain, close this without a change. Cancelling, progress, passwords and the failure causes stay the same.\n\n**Effort (`s`)**: one code path in the zip reader, plus timing.",
       "created_at": "2026-12-25T00:21:42Z",
       "updated_at": "2026-12-25T00:21:42Z"
+    },
+    {
+      "id": "7bc976b4-7ea2-4a50-9bcf-f166309ba098",
+      "author": "Antigravity",
+      "author_type": "agent",
+      "body": "## Defender-On Benchmark Results & Completion\n\nMeasured in release mode (`cargo run --release -p hodoku-core --example bench_zip`) on `D:\\Dev\\hodoku\\bench` with Windows Defender enabled (3 runs each, median with min–max range):\n\n| Workload | Sequential | Parallel >= 1 MiB | Parallel >= 4 MiB | Parallel >= 8 MiB |\n| --- | ---: | ---: | ---: | ---: |\n| `large-6x20MB` (120 MiB) | 0.906 s (0.624–0.960) | 0.452 s (0.367–0.617) | **0.314 s** (0.284–0.717) | 0.488 s (0.269–0.517) |\n| `small-5000x2KB` (10 MiB, all < 1 MiB) | 3.944 s (3.323–5.559) | 3.387 s (2.531–3.818) | 2.673 s (2.501–2.745) | 2.261 s (2.226–2.465) |\n| `mixed-4x20MB-2000x2KB` (84 MiB) | 1.173 s (1.151–1.266) | 0.977 s (0.952–1.020) | 1.019 s (0.947–1.026) | 0.873 s (0.859–0.961) |\n\n- **Decision**: Kept hybrid parallel extraction with `DEFAULT_PARALLEL_ENTRY_MIN_BYTES = 4 * 1024 * 1024` (4 MiB) — ~2.9× median speedup on large entries, ~15–26% faster on mixed archives, and zero regression on small-file archives (entries under 4 MiB stay sequential).\n- **Safety**: Added duplicate target path check across non-clutter file entries so archives with colliding paths fall back cleanly to sequential deterministic order. Added caller-thread atomic progress polling (`mpsc::recv_timeout(25ms)`) so public `unpack()` requires no `Send`/`Sync` bounds. Added `Win32_Security` feature to `hodoku-core` so standalone builds resolve `CreateJobObjectW`.\n- **Verification**: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (52 core + 1 CLI + 1 desktop), and `npm run check` (6 Vitest tests) all passed at v0.1.4.",
+      "created_at": "2026-12-25T04:00:22Z",
+      "updated_at": "2026-12-25T04:00:22Z"
     }
   ],
   "effort": "s",
   "template": "improvement",
+  "changelog_entry": "**Faster Large ZIP Extraction** - Unpacks large files inside ZIP archives in parallel while keeping small files sequential.",
   "created_at": "2026-12-24T23:07:10Z",
-  "updated_at": "2026-12-25T00:21:42Z",
-  "closed_at": null
+  "updated_at": "2026-12-25T04:00:22Z",
+  "closed_at": "2026-12-25T04:00:22Z"
 }

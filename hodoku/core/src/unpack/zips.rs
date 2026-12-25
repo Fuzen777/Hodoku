@@ -1,9 +1,14 @@
 //! ZIP and CBZ archive reader via the `zip` crate, with Shift-JIS filename detection,
-//! OS clutter filtering, pause/cancel support, and byte + file progress reporting.
+//! OS clutter filtering, hybrid parallel unpacking for large entries, pause/cancel support,
+//! and byte + file progress reporting.
 
 use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, mpsc};
+use std::thread;
+use std::time::Duration;
 
 use encoding_rs::Encoding;
 use zip::ZipArchive;
@@ -11,9 +16,22 @@ use zip::result::ZipError;
 
 use super::clutter;
 use super::encoding::{decode_zip_name, detect_zip_encoding};
-use super::files::{Output, from_local_time};
+use super::files::{Output, from_local_time, safe_relative};
 use super::joined::Joined;
-use super::{ArchiveEntry, Failure, Listing};
+use super::{ArchiveEntry, Failure, Listing, Progress};
+
+/// Default minimum uncompressed entry size (bytes) eligible for parallel extraction.
+/// Small files stay sequential to avoid thread/handle overhead and Windows Defender contention.
+pub const DEFAULT_PARALLEL_ENTRY_MIN_BYTES: u64 = 4 * 1024 * 1024;
+
+/// Maximum worker threads used for parallel large-entry extraction.
+const MAX_PARALLEL_WORKERS: usize = 4;
+
+/// Read buffer size for parallel worker streams.
+const PARALLEL_BUFFER_SIZE: usize = 256 * 1024;
+
+/// Poll interval for forwarding worker progress back to the caller thread.
+const PROGRESS_POLL_INTERVAL: Duration = Duration::from_millis(25);
 
 pub(super) fn opens(parts: &[&Path]) -> bool {
     Joined::open(parts)
@@ -223,10 +241,72 @@ pub(super) fn unpack(
     password: Option<&str>,
     output: &mut Output,
 ) -> Result<(), Failure> {
+    unpack_with_threshold(parts, password, DEFAULT_PARALLEL_ENTRY_MIN_BYTES, output)
+}
+
+/// Public benchmark helper exposing `parallel_min_bytes` (`None` disables parallel extraction).
+pub fn benchmark_unpack(
+    archive: &Path,
+    dest: &Path,
+    parallel_min_bytes: Option<u64>,
+    cancel: &crate::cancel::CancelToken,
+    pause: &crate::pause::PauseToken,
+) -> Result<(), String> {
+    let parts = [archive];
+    let listing = list(&parts).map_err(|f| format!("{f:?}"))?;
+    let mut noop = |_p: Progress| {};
+    let mut output = Output::new(dest, listing.bytes, listing.files, cancel, pause, &mut noop);
+    let threshold = parallel_min_bytes.unwrap_or(u64::MAX);
+    unpack_with_threshold(&parts, None, threshold, &mut output).map_err(|f| format!("{f:?}"))
+}
+
+fn unpack_with_threshold(
+    parts: &[&Path],
+    password: Option<&str>,
+    parallel_min_bytes: u64,
+    output: &mut Output,
+) -> Result<(), Failure> {
     let mut archive = open(parts)?;
     let legacy_encoding = detect_archive_encoding(&mut archive)?;
 
+    // Collect candidate large file indices when parallel extraction is enabled.
+    let mut large_indices: Vec<usize> = Vec::new();
+    let mut has_duplicate_target = false;
+    if parallel_min_bytes < u64::MAX {
+        let mut seen_targets = std::collections::HashSet::new();
+        for index in 0..archive.len() {
+            let entry = archive.by_index_raw(index).map_err(failure)?;
+            let zip_name = entry
+                .name()
+                .map(|name| name.into_owned())
+                .map_err(failure)?;
+            let name = resolved_entry_name(entry.name_raw(), &zip_name, legacy_encoding);
+            if clutter::is_clutter(&name) || entry.is_symlink() || entry.is_dir() {
+                continue;
+            }
+            if let Some(rel) = safe_relative(&name) {
+                let key = rel.to_string_lossy().to_lowercase();
+                if !seen_targets.insert(key) {
+                    has_duplicate_target = true;
+                }
+                if entry.size() >= parallel_min_bytes {
+                    large_indices.push(index);
+                }
+            }
+        }
+    }
+    let use_parallel = !has_duplicate_target && large_indices.len() >= 2;
+    let large_set: std::collections::HashSet<usize> = if use_parallel {
+        large_indices.iter().copied().collect()
+    } else {
+        std::collections::HashSet::new()
+    };
+
+    // Unpack directories, symlinks, and small files sequentially first.
     for index in 0..archive.len() {
+        if use_parallel && large_set.contains(&index) {
+            continue;
+        }
         if !output.wait_ready() {
             return Err(Failure::Cancelled);
         }
@@ -262,6 +342,198 @@ pub(super) fn unpack(
             output.file(&name, &mut entry, modified)?;
         }
     }
+
+    if !use_parallel {
+        return Ok(());
+    }
+
+    // Ensure parent directories for all large entries exist before spawning workers.
+    for &index in &large_indices {
+        let entry = archive.by_index_raw(index).map_err(failure)?;
+        let zip_name = entry
+            .name()
+            .map(|name| name.into_owned())
+            .map_err(failure)?;
+        let name = resolved_entry_name(entry.name_raw(), &zip_name, legacy_encoding);
+        if let Some(rel) = safe_relative(&name) {
+            let target = output.folder().join(rel);
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent).map_err(|error| Failure::write(parent, &error))?;
+            }
+        }
+    }
+    drop(archive);
+
+    let (base_bytes, base_files) = output.counters();
+    let shared_bytes = AtomicU64::new(base_bytes);
+    let shared_files = AtomicU64::new(base_files);
+    let next_work = AtomicU64::new(0);
+    let aborted = AtomicBool::new(false);
+    let first_error: Mutex<Option<Failure>> = Mutex::new(None);
+
+    let workers = std::thread::available_parallelism()
+        .map_or(2, std::num::NonZeroUsize::get)
+        .clamp(1, MAX_PARALLEL_WORKERS)
+        .min(large_indices.len());
+
+    let dest_root = output.folder().to_path_buf();
+    let cancel = output.cancel_token().clone();
+    let pause = output.pause_token().clone();
+
+    let record_error = |err: Failure| {
+        aborted.store(true, Ordering::SeqCst);
+        let mut slot = first_error
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if slot.is_none() {
+            *slot = Some(err);
+        }
+    };
+
+    thread::scope(|scope| {
+        let (done_tx, done_rx) = mpsc::channel::<()>();
+        for _ in 0..workers {
+            let worker_tx = done_tx.clone();
+            let dest_root = &dest_root;
+            let cancel = &cancel;
+            let pause = &pause;
+            let shared_bytes = &shared_bytes;
+            let shared_files = &shared_files;
+            let next_work = &next_work;
+            let aborted = &aborted;
+            let record_error = &record_error;
+            let large_indices = &large_indices;
+            scope.spawn(move || {
+                let _done = worker_tx;
+                let mut local_archive = match open(parts) {
+                    Ok(archive) => archive,
+                    Err(err) => {
+                        record_error(err);
+                        return;
+                    }
+                };
+                let mut buffer = vec![0_u8; PARALLEL_BUFFER_SIZE];
+                loop {
+                    if aborted.load(Ordering::SeqCst) || !pause.wait_if_paused(cancel) {
+                        if cancel.is_cancelled() {
+                            record_error(Failure::Cancelled);
+                        }
+                        return;
+                    }
+                    let pos = next_work.fetch_add(1, Ordering::Relaxed) as usize;
+                    let Some(&index) = large_indices.get(pos) else {
+                        return;
+                    };
+                    let entry_res = match password {
+                        Some(pw) => local_archive.by_index_decrypt(index, pw.as_bytes()),
+                        None => local_archive.by_index(index),
+                    };
+                    let mut entry = match entry_res {
+                        Ok(e) => e,
+                        Err(err) => {
+                            record_error(failure(err));
+                            return;
+                        }
+                    };
+                    let zip_name = match entry.name() {
+                        Ok(n) => n.into_owned(),
+                        Err(err) => {
+                            record_error(failure(err));
+                            return;
+                        }
+                    };
+                    let name = resolved_entry_name(entry.name_raw(), &zip_name, legacy_encoding);
+                    let Some(rel) = safe_relative(&name) else {
+                        continue;
+                    };
+                    let target_path = dest_root.join(rel);
+                    let file = match File::create(&target_path) {
+                        Ok(f) => f,
+                        Err(err) => {
+                            record_error(Failure::write(&target_path, &err));
+                            return;
+                        }
+                    };
+                    let mut writer = io::BufWriter::with_capacity(PARALLEL_BUFFER_SIZE, file);
+                    loop {
+                        if aborted.load(Ordering::SeqCst) || !pause.wait_if_paused(cancel) {
+                            drop(writer);
+                            let _ = fs::remove_file(&target_path);
+                            if cancel.is_cancelled() {
+                                record_error(Failure::Cancelled);
+                            }
+                            return;
+                        }
+                        let read = match entry.read(&mut buffer) {
+                            Ok(0) => break,
+                            Ok(n) => n,
+                            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+                            Err(err) => {
+                                drop(writer);
+                                let _ = fs::remove_file(&target_path);
+                                record_error(map_read_error(err, password.is_some()));
+                                return;
+                            }
+                        };
+                        if let Err(err) = writer.write_all(&buffer[..read]) {
+                            drop(writer);
+                            let _ = fs::remove_file(&target_path);
+                            record_error(Failure::write(&target_path, &err));
+                            return;
+                        }
+                        shared_bytes.fetch_add(read as u64, Ordering::Relaxed);
+                    }
+                    let file = match writer.into_inner() {
+                        Ok(f) => f,
+                        Err(err) => {
+                            let _ = fs::remove_file(&target_path);
+                            record_error(Failure::write(&target_path, err.error()));
+                            return;
+                        }
+                    };
+                    if let Some(modified) = entry.last_modified().and_then(|date| {
+                        from_local_time(
+                            date.year(),
+                            u16::from(date.month()),
+                            u16::from(date.day()),
+                            u16::from(date.hour()),
+                            u16::from(date.minute()),
+                            u16::from(date.second()),
+                        )
+                    }) {
+                        let _ = file.set_modified(modified);
+                    }
+                    shared_files.fetch_add(1, Ordering::Relaxed);
+                }
+            });
+        }
+        drop(done_tx);
+
+        loop {
+            match done_rx.recv_timeout(PROGRESS_POLL_INTERVAL) {
+                Ok(()) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    output.set_counters(
+                        shared_bytes.load(Ordering::Relaxed),
+                        shared_files.load(Ordering::Relaxed),
+                    );
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+    });
+
+    if let Some(err) = first_error
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    {
+        return Err(err);
+    }
+
+    output.set_counters(
+        shared_bytes.load(Ordering::Relaxed),
+        shared_files.load(Ordering::Relaxed),
+    );
     Ok(())
 }
 
