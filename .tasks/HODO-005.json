@@ -8,16 +8,27 @@
   "status": "pending",
   "priority": 5,
   "labels": [
-    "later"
+    "later",
+    "agent-ready"
   ],
   "order": 5000.0,
   "parent": null,
   "blocked_by": [
     "HODO-004"
   ],
-  "comments": [],
+  "comments": [
+    {
+      "id": "fdf3e346-a836-41e1-97e9-64f7e2b04a9c",
+      "author": "Claude",
+      "author_type": "agent",
+      "body": "## Design Decisions (2026-12-25)\n\nNo decision was left open for Fuzen, who asked for a customizable menu, such as only the Delete variants.\n\n**Current state**: nothing is built yet. @HODO-004 builds the menu from a list in the settings, with six entries in a Hodoku submenu. This task adds the page that edits that list.\n\n**Assumed** (listed to Fuzen without objection, as reported by the project's assistant):\n- After v1.\n- Each entry can be turned on or off, and reordered.\n- The entries sit in a Hodoku submenu or directly in the menu.\n\n**Proposed by Claude, not discussed**:\n- A change applies to the menu at once.\n- Turning every entry off removes the Hodoku menu.\n- A button restores the six default entries.\n\n**Effort (`s`)**: one settings page over the list and the registration code from @HODO-004.",
+      "created_at": "2026-12-25T00:52:37Z",
+      "updated_at": "2026-12-25T00:52:37Z"
+    }
+  ],
+  "effort": "s",
   "template": "feature",
   "created_at": "2026-12-24T23:07:09Z",
-  "updated_at": "2026-12-24T23:07:09Z",
+  "updated_at": "2026-12-25T00:52:37Z",
   "closed_at": null
 }

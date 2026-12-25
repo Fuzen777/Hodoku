@@ -7,15 +7,27 @@
   "type": "feature",
   "status": "pending",
   "priority": 5,
-  "labels": [],
+  "labels": [
+    "agent-ready"
+  ],
   "order": 4000.0,
   "parent": null,
   "blocked_by": [
     "HODO-003"
   ],
-  "comments": [],
+  "comments": [
+    {
+      "id": "13690925-586e-4c49-8c39-3e1cbef2c4b2",
+      "author": "Claude",
+      "author_type": "agent",
+      "body": "## Design Decisions (2026-12-25)\n\n1. **Entries in v1** (Fuzen's choice): one Hodoku submenu with six entries: Smart, Folder and Here, each in a keep and a delete version. Delete sends the archive to the Recycle Bin.\n\n## Current State\n\n- **File manager:** `.zip`, `.7z` and `.rar` now open in RustyFiles, which was running on 2026-12-25. Directory Opus, named in the description, wasn't running or in its usual folder. Only menu entries of it remain.\n- **Windows 11's classic menu** isn't turned on, so in Explorer the entry shows under Show More Options.\n- **Models to follow:** Tsundoku's `core/src/torrents/handlers.rs` registers file handlers for the user. Its `src-tauri/windows/hooks.nsh` runs the exe with `--remove-handlers` on uninstall, but not on an update.\n\n## Assumed\n\nListed to Fuzen without objection, as reported by the project's assistant:\n- Shown only on archives Hodoku can open.\n- Several selected archives go to one queue.\n- A classic registry menu, without a signed package.\n- Added for the user without admin rights, removed on uninstall, with a switch in Settings for the portable copy.\n- Built from a list in the settings, so @HODO-005 only has to edit that list.\n- Tested in both Explorer and RustyFiles.\n\nProposed by Claude, not discussed:\n- Each entry starts Hodoku with the place and keep or delete, then the archive's path. Windows may start it once per selected file, so the single instance (@HODO-003) gathers them into one queue. Several parts of one split archive count as one archive.\n- Removing the menu deletes only the keys that name this copy of Hodoku.\n\n> [!warning]\n> **Check first:** whether RustyFiles shows other apps' right-click entries, submenus included. This is not verified. If it doesn't, stop and tell Fuzen before building the rest.\n\n## Effort (`m`)\n\nRegistering and removing the menu, the arguments it passes, gathering several files into one queue, and testing in two file managers.",
+      "created_at": "2026-12-25T00:52:36Z",
+      "updated_at": "2026-12-25T00:52:36Z"
+    }
+  ],
+  "effort": "m",
   "template": "feature",
   "created_at": "2026-12-24T23:07:09Z",
-  "updated_at": "2026-12-24T23:07:09Z",
+  "updated_at": "2026-12-25T00:52:36Z",
   "closed_at": null
 }
