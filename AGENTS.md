@@ -17,6 +17,9 @@ title: AGENTS
 | `hodoku/core` | `hodoku-core`: UI-free library (atomic writes, shared archive passwords list, cancel/pause tokens, disk space checks, 7-Zip process runner, and unpacking engine). |
 | `hodoku/cli` | `hodoku-cli`: windowless `hodoku` command-line program over `hodoku-core`. |
 | `hodoku/resources/7z` | Bundled `7z.exe` and `7z.dll` (26.04 x64). |
+| `hodoku/public/favicon.svg` | Web/UI app icon SVG. |
+| `hodoku/src-tauri/icons` | Generated multi-size ICO, PNG, and Windows Store logo assets (`source.svg` canonical source). |
+| `Scripts/Generate-Icons.mjs` | Zero-dependency headless Chrome/Edge icon generator. |
 
 ## Building and Testing
 

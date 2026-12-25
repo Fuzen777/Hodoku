@@ -410,7 +410,7 @@ dependencies = [
 
 [[package]]
 name = "hodoku-cli"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "clap",
  "ctrlc",
@@ -423,7 +423,7 @@ dependencies = [
 
 [[package]]
 name = "hodoku-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "dirs",
  "encoding_rs",

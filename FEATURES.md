@@ -18,3 +18,8 @@
 - Checks free disk space (with margin) and unpacks into a temporary folder on the destination drive before moving into place, leaving nothing behind on failure or cancel.
 - Supports `Smart`, `Folder`, and `Here` placement modes, explicit conflict handling (`Replace` via Recycle Bin without merging, `Skip` preserving the archive, `Keep Both`, and `Apply to All`), pause/resume (including 7-Zip thread suspend/resume), cancellation, and byte + file progress reporting.
 - Windowless `hodoku` CLI (`extract`, `list`, `passwords`) with `--place`, `--output`, `--delete`, `--conflict`, `--password`, `--save-password`, `--json`, and distinct exit codes (`0`, `1`, `3`–`8`, `130`).
+
+## Branding and App Icon
+
+- Murasaki purple signature color (`#7e4a9e` Fill, `#c9a0e0` Text), matching the shared Fuzen design reference.
+- Unfolded furoshiki cloth with rising arrow icon on the shared dark rounded tile (`#111111` fill, `#404040` border), optically tuned at 16 px, 24 px, and 32 px.
