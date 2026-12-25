@@ -39,11 +39,19 @@
       "body": "## Layout (2026-12-25)\n\nThe engine is a Rust library with no interface code, laid out like Tsundoku's `core`. The `hodoku` command is a small separate program on top of it.\n\nThe window's stack, Tauri + React (Fuzen's choice), is recorded on @HODO-003.",
       "created_at": "2026-12-25T02:27:23Z",
       "updated_at": "2026-12-25T02:27:23Z"
+    },
+    {
+      "id": "7f76fc79-377c-4dd2-9d4a-34baa22402b0",
+      "author": "Claude",
+      "author_type": "agent",
+      "body": "## Progress Needed by the Window (2026-12-25)\n\nThe engine's progress must report bytes and files, both done and in total. @HODO-003 uses them to estimate the time left, and to skip the window for jobs of about 2 to 3 seconds. This includes archives that go through 7-Zip, whose own progress may only be a percentage: the totals can come from listing the archive first.",
+      "created_at": "2026-12-25T02:28:11Z",
+      "updated_at": "2026-12-25T02:28:11Z"
     }
   ],
   "effort": "l",
   "template": "feature",
   "created_at": "2026-12-24T23:07:09Z",
-  "updated_at": "2026-12-25T02:27:23Z",
+  "updated_at": "2026-12-25T02:28:11Z",
   "closed_at": null
 }
