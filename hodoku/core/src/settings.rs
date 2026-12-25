@@ -184,6 +184,33 @@ impl ContextMenuSettings {
     }
 }
 
+/// Controls how Hodoku draws attention when a job needs a password or conflict decision.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AttentionMode {
+    NotifyOnly,
+    ShowAndFlash,
+    #[default]
+    BringToFront,
+}
+
+/// Notification and foregrounding preferences.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NotificationSettings {
+    pub attention_mode: AttentionMode,
+    pub error_notifications: bool,
+}
+
+impl Default for NotificationSettings {
+    fn default() -> Self {
+        Self {
+            attention_mode: AttentionMode::BringToFront,
+            error_notifications: true,
+        }
+    }
+}
+
 /// Complete settings schema saved in `settings.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -192,6 +219,7 @@ pub struct Settings {
     pub default_delete: bool,
     pub show_window_after_secs: f64,
     pub context_menu: ContextMenuSettings,
+    pub notifications: NotificationSettings,
     pub appearance: AppearanceSettings,
     pub whats_new: WhatsNewSettings,
     pub last_run_version: Option<String>,
@@ -204,6 +232,7 @@ impl Default for Settings {
             default_delete: false,
             show_window_after_secs: DEFAULT_SHOW_WINDOW_AFTER_SECS,
             context_menu: ContextMenuSettings::default(),
+            notifications: NotificationSettings::default(),
             appearance: AppearanceSettings::default(),
             whats_new: WhatsNewSettings::default(),
             last_run_version: None,
@@ -408,5 +437,21 @@ mod tests {
             serde_json::to_string(&WindowBackdrop::Solid).unwrap(),
             r#""solid""#
         );
+    }
+
+    #[test]
+    fn notification_settings_default_and_round_trip() {
+        let def = NotificationSettings::default();
+        assert_eq!(def.attention_mode, AttentionMode::BringToFront);
+        assert!(def.error_notifications);
+
+        let json = serde_json::to_string(&NotificationSettings {
+            attention_mode: AttentionMode::ShowAndFlash,
+            error_notifications: false,
+        })
+        .unwrap();
+        let parsed: NotificationSettings = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.attention_mode, AttentionMode::ShowAndFlash);
+        assert!(!parsed.error_notifications);
     }
 }

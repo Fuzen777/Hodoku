@@ -13,11 +13,12 @@ use std::time::{Duration, Instant};
 use args::{LaunchIntent, StartupIntentBuffer};
 use hodoku_core::context_menu::{self, ContextMenuStatus, WindowsRegistry};
 use hodoku_core::data_folder;
+use hodoku_core::notifications::{JobEvent, NotificationTracker};
 use hodoku_core::passwords::{PasswordStore, parse_box_lines};
 use hodoku_core::queue::{
     EnqueueResult, ExtractionQueue, JobId, QueueEvent, QueueSnapshot, StageResult,
 };
-use hodoku_core::settings::{Settings, SettingsStore};
+use hodoku_core::settings::{AttentionMode, Settings, SettingsStore};
 use hodoku_core::taskbar::{self, TaskbarProgress};
 use hodoku_core::unpack::{ConflictResolution, UnpackPlace};
 use hodoku_core::window_delay::{
@@ -26,7 +27,10 @@ use hodoku_core::window_delay::{
 use serde::Serialize;
 use tauri::utils::config::AppDirectoriesOverride;
 use tauri::window::{ProgressBarState, ProgressBarStatus};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, UserAttentionType, WebviewWindow};
+use tauri_plugin_fuzen_notifications::{
+    AppIdentity, FuzenNotificationsExt, NotificationInput, NotificationTone, OVERLAY_LABEL,
+};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
 
@@ -193,6 +197,150 @@ fn focus_window(window: &WebviewWindow) {
     let _ = window.set_focus();
 }
 
+fn flash_window(window: &WebviewWindow, critical: bool) {
+    let kind = if critical {
+        UserAttentionType::Critical
+    } else {
+        UserAttentionType::Informational
+    };
+    let _ = window.request_user_attention(Some(kind));
+}
+
+fn show_without_focus(window: &WebviewWindow) {
+    let _ = window.unminimize();
+    let _ = window.show();
+    flash_window(window, false);
+}
+
+fn bring_to_front_reliably(app: &AppHandle, window: &WebviewWindow) {
+    let _ = window.unminimize();
+    let _ = window.show();
+    if app.fuzen_allows_notifications() {
+        let _ = window.set_always_on_top(true);
+        let _ = window.set_always_on_top(false);
+        let _ = window.set_focus();
+    } else {
+        // Avoid interrupting fullscreen games or videos; flash the taskbar instead.
+        flash_window(window, true);
+    }
+}
+
+fn dispatch_job_events(app: &AppHandle, events: Vec<JobEvent>) {
+    if events.is_empty() {
+        return;
+    }
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(state) = handle.try_state::<Arc<AppState>>() else {
+            return;
+        };
+        let prefs = state.settings.get().notifications;
+        let window = handle.get_webview_window("main");
+        let is_visible = window
+            .as_ref()
+            .and_then(|w| w.is_visible().ok())
+            .unwrap_or(false);
+        let is_focused = window
+            .as_ref()
+            .and_then(|w| w.is_focused().ok())
+            .unwrap_or(false);
+
+        for event in events {
+            match event {
+                JobEvent::PasswordRequired {
+                    archive_name,
+                    wrong_attempts,
+                    ..
+                } => {
+                    let message = if wrong_attempts == 0 {
+                        format!("Enter a password to continue extracting {archive_name}.")
+                    } else {
+                        format!(
+                            "Password failed ({wrong_attempts}). Enter another for {archive_name}."
+                        )
+                    };
+                    match prefs.attention_mode {
+                        AttentionMode::NotifyOnly => {
+                            if let Some(win) = &window
+                                && is_visible
+                            {
+                                flash_window(win, false);
+                            }
+                            if !is_focused || !is_visible {
+                                handle.fuzen_notify(
+                                    NotificationInput::info("Password Required", message)
+                                        .with_tone(NotificationTone::Warning)
+                                        .with_coalesce_key("password-required"),
+                                );
+                            }
+                        }
+                        AttentionMode::ShowAndFlash => {
+                            if let Some(win) = &window {
+                                show_without_focus(win);
+                            }
+                        }
+                        AttentionMode::BringToFront => {
+                            if let Some(win) = &window {
+                                bring_to_front_reliably(&handle, win);
+                            }
+                        }
+                    }
+                }
+                JobEvent::ConflictDetected {
+                    archive_name,
+                    conflict_name,
+                    ..
+                } => {
+                    let message =
+                        format!("{conflict_name} already exists while extracting {archive_name}.");
+                    match prefs.attention_mode {
+                        AttentionMode::NotifyOnly => {
+                            if let Some(win) = &window
+                                && is_visible
+                            {
+                                flash_window(win, false);
+                            }
+                            if !is_focused || !is_visible {
+                                handle.fuzen_notify(
+                                    NotificationInput::info("Name Conflict", message)
+                                        .with_tone(NotificationTone::Warning)
+                                        .with_coalesce_key("name-conflict"),
+                                );
+                            }
+                        }
+                        AttentionMode::ShowAndFlash => {
+                            if let Some(win) = &window {
+                                show_without_focus(win);
+                            }
+                        }
+                        AttentionMode::BringToFront => {
+                            if let Some(win) = &window {
+                                bring_to_front_reliably(&handle, win);
+                            }
+                        }
+                    }
+                }
+                JobEvent::ExtractionFailed {
+                    archive_name,
+                    message,
+                    ..
+                } => {
+                    if prefs.error_notifications && (!is_visible || !is_focused) {
+                        handle.fuzen_notify(
+                            NotificationInput::info(
+                                "Extraction Failed",
+                                format!("{archive_name}: {message}"),
+                            )
+                            .with_tone(NotificationTone::Error)
+                            .with_coalesce_key("extraction-error"),
+                        );
+                    }
+                }
+            }
+        }
+    });
+}
+
 fn reveal_main_window(app: &AppHandle, state: &AppState) {
     let Some(window) = app.get_webview_window("main") else {
         return;
@@ -227,6 +375,7 @@ fn start_visibility_monitor(app: AppHandle) {
                 return;
             };
             let agg = state.queue.aggregate_stats();
+            let attention_mode = state.settings.get().notifications.attention_mode;
             let action = {
                 let mut vis = state
                     .visibility
@@ -238,7 +387,8 @@ fn start_visibility_monitor(app: AppHandle) {
                     bytes_total: agg.bytes_total,
                     files_done: agg.files_done,
                     files_total: agg.files_total,
-                    needs_attention: agg.needs_attention,
+                    needs_attention: agg.needs_attention
+                        && attention_mode != AttentionMode::NotifyOnly,
                     all_finished: agg.all_finished,
                     all_succeeded_without_skips: agg.all_succeeded_without_skips,
                     user_interacted: vis.user_interacted,
@@ -648,11 +798,22 @@ pub fn run() {
         .plugin(
             tauri_plugin_window_state::Builder::new()
                 .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
+                .with_denylist(&[OVERLAY_LABEL])
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fuzen_title_bar::init())
+        .plugin(
+            tauri_plugin_fuzen_notifications::Builder::new()
+                .app_identity(AppIdentity {
+                    id: "hodoku".to_owned(),
+                    name: "Hodoku".to_owned(),
+                    short_name: Some("HD".to_owned()),
+                    icon_svg: Some(include_str!("../../public/favicon.svg").to_owned()),
+                })
+                .build(),
+        )
         .setup(move |app| {
             let window = app
                 .get_webview_window("main")
@@ -674,11 +835,18 @@ pub fn run() {
             let taskbar = Arc::new(TaskbarController::default());
             app.manage(Arc::clone(&taskbar));
 
+            let tracker = Arc::new(Mutex::new(NotificationTracker::default()));
             let emitter_handle = app.handle().clone();
             let taskbar_handle = Arc::clone(&taskbar);
+            let tracker_handle = Arc::clone(&tracker);
             let queue = ExtractionQueue::open_default(Arc::new(move |event| {
                 let QueueEvent::Snapshot(snap) = event;
                 taskbar_handle.update(&emitter_handle, &snap);
+                let job_events = tracker_handle
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .observe(&snap);
+                dispatch_job_events(&emitter_handle, job_events);
                 let _ = emitter_handle.emit(QUEUE_EVENT_NAME, snap);
             }))?;
 
@@ -760,10 +928,11 @@ pub fn run() {
         .build(context)
         .expect("error while building Hodoku")
         .run(|app, event| {
-            if let RunEvent::Exit = event
-                && let Some(state) = app.try_state::<Arc<AppState>>()
-            {
-                state.queue.shut_down();
+            if let RunEvent::Exit = event {
+                app.fuzen_clear_notifications();
+                if let Some(state) = app.try_state::<Arc<AppState>>() {
+                    state.queue.shut_down();
+                }
             }
         });
 }

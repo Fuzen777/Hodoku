@@ -123,6 +123,12 @@ body {
   background-color: var(--color-page);
 }
 
+:root[data-overlay="true"],
+:root[data-overlay="true"] body {
+  background: transparent !important;
+  overflow: hidden;
+}
+
 .fui-theme-button {
   width: 28px;
   height: 28px;

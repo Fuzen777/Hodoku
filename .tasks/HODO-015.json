@@ -5,7 +5,7 @@
   "title": "Foreground on Attention and Error Notifications",
   "description": "",
   "type": "feature",
-  "status": "current",
+  "status": "review",
   "priority": 5,
   "labels": [
     "agent-ready"
@@ -37,11 +37,21 @@
       "body": "## Unblocked — Fuzen-UI v0.5.0 Released (2026-12-25)\n\n- `Fuzen-UI` `v0.5.0` (`c09ac0a`) is now tagged and released with `tauri-plugin-fuzen-notifications` and `ToastOverlay`.\n- Upgrade `@fuzen/ui` to `https://github.com/Fuzen777/Fuzen-UI/releases/download/v0.5.0/fuzen-ui-0.5.0.tgz` and pin both `tauri-plugin-fuzen-title-bar` and `tauri-plugin-fuzen-notifications` to `tag = \"v0.5.0\"`.\n- All UX decisions from the earlier `## Design Decisions (2026-12-25)` comment stand unchanged (`Notify Only` / `Show & Flash` / `Bring to Front` segmented toggle, Error Notifications toggle using Fuzen-UI notifications by default when hidden or unfocused).",
       "created_at": "2026-12-25T08:05:27Z",
       "updated_at": "2026-12-25T08:05:27Z"
+    },
+    {
+      "id": "50140b06-1674-4ce3-836a-313cb84a903d",
+      "author": "Antigravity",
+      "author_type": "agent",
+      "body": "## Implementation Summary (2026-12-25, v0.1.13)\n\n- **Upgraded Fuzen-UI to `v0.5.0`** (`@fuzen/ui` release tarball, `tauri-plugin-fuzen-title-bar`, and `tauri-plugin-fuzen-notifications` pinned to `tag = \"v0.5.0\"` `#c09ac0aa`).\n- **Core modules**:\n  - Added `AttentionMode` (`NotifyOnly`, `ShowAndFlash`, `BringToFront`) and `NotificationSettings` (`attention_mode`, `error_notifications`) to `hodoku-core::settings`.\n  - Added `hodoku-core::notifications::NotificationTracker` emitting one-shot `PasswordRequired`, `ConflictDetected`, and `ExtractionFailed` transitions (never repeating on progress ticks; re-emitting on wrong-password retry, new conflict path, or retry failure).\n- **Desktop shell**:\n  - Added `capabilities/overlay.json` (`fuzen-toast-overlay`), registered `tauri-plugin-fuzen-notifications` with Hodoku identity/SVG, excluded `OVERLAY_LABEL` from `window-state`, and cleared notifications on exit.\n  - Wired `flash_window`, `show_without_focus`, and `bring_to_front_reliably` (brief topmost nudge + `set_focus`, falling back to critical taskbar flash when `SHQueryUserNotificationState` says fullscreen/busy).\n  - Kept hidden auto-extract jobs hidden when `attention_mode == NotifyOnly` so they surface via Fuzen-UI desktop toast.\n  - Sent coalesced Fuzen-UI error toasts only when `error_notifications` is ON and Hodoku is hidden or unfocused.\n- **Frontend**: Mounted `<ToastOverlay />` when `?window=fuzen-toasts` with transparent overlay CSS, and added the **Notifications** card in Settings (`SegmentedControl` + hint + `Error Notifications` checkbox).\n- **Verification**: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (67 core + 1 CLI + 2 desktop), `npm run check` (13/13 Vitest), and `npm run build` all passed cleanly. Moved to `review` with manual check for live Windows focus/toast verification.",
+      "created_at": "2026-12-25T08:27:23Z",
+      "updated_at": "2026-12-25T08:27:23Z"
     }
   ],
   "effort": "m",
   "template": "feature",
+  "review_since": "2026-12-25T08:27:23Z",
+  "changelog_entry": "**Attention & Error Notifications** - Adds configurable attention behavior (Notify Only, Show & Flash, or Bring to Front) and Fuzen-UI desktop notifications for extraction errors.",
   "created_at": "2026-12-25T05:58:57Z",
-  "updated_at": "2026-12-25T08:23:19Z",
+  "updated_at": "2026-12-25T08:27:23Z",
   "closed_at": null
 }

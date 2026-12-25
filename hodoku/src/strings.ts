@@ -122,6 +122,20 @@ export const strings = {
       "Off by default for portable copies. Turn on to register this copy for the current Windows user.",
     contextMenuOwnedElsewhere: (path: string) =>
       `Currently registered to another copy: ${path}`,
+    notificationsSection: "Notifications",
+    attentionModeLabel: "When Attention Is Needed",
+    attentionNotifyOnly: "Notify Only",
+    attentionShowAndFlash: "Show & Flash",
+    attentionBringToFront: "Bring to Front",
+    attentionHintNotifyOnly:
+      "Shows a desktop notification and flashes the taskbar button without opening the window.",
+    attentionHintShowAndFlash:
+      "Reveals Hodoku and flashes the taskbar button without stealing keyboard focus.",
+    attentionHintBringToFront:
+      "Brings Hodoku to the foreground reliably, falling back to a taskbar flash over fullscreen apps.",
+    errorNotificationsLabel: "Error Notifications",
+    errorNotificationsHint:
+      "Show a Fuzen-UI desktop notification when an extraction fails while Hodoku is hidden or unfocused.",
     appearanceSection: "Appearance",
     themeLabel: "Theme",
     themeAuto: "Auto",

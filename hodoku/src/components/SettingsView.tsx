@@ -3,6 +3,7 @@ import { WhatsNewAboutRow } from "@fuzen/ui/react";
 import { strings } from "../strings";
 import type {
   AppInfo,
+  AttentionMode,
   ContextMenuStatus,
   Settings,
   Theme,
@@ -38,6 +39,23 @@ const THEME_OPTIONS = [
   { value: "light" as const, label: strings.settings.themeLight },
   { value: "dark" as const, label: strings.settings.themeDark },
 ];
+
+const ATTENTION_OPTIONS = [
+  { value: "notifyOnly" as const, label: strings.settings.attentionNotifyOnly },
+  { value: "showAndFlash" as const, label: strings.settings.attentionShowAndFlash },
+  { value: "bringToFront" as const, label: strings.settings.attentionBringToFront },
+];
+
+function attentionHint(mode: AttentionMode): string {
+  switch (mode) {
+    case "notifyOnly":
+      return strings.settings.attentionHintNotifyOnly;
+    case "showAndFlash":
+      return strings.settings.attentionHintShowAndFlash;
+    case "bringToFront":
+      return strings.settings.attentionHintBringToFront;
+  }
+}
 
 export function SettingsView({
   appInfo,
@@ -179,6 +197,54 @@ export function SettingsView({
         <span className="truncate text-[11px] font-mono text-fg-muted" data-tooltip={passwordsPath}>
           {passwordsPath}
         </span>
+      </section>
+
+      <section className="rounded-[12px] border border-line bg-surface p-4 flex flex-col gap-4">
+        <h2 className="text-sm font-semibold text-fg">{strings.settings.notificationsSection}</h2>
+
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-sm text-fg">{strings.settings.attentionModeLabel}</span>
+            <SegmentedControl<AttentionMode>
+              ariaLabel={strings.settings.attentionModeLabel}
+              options={ATTENTION_OPTIONS}
+              value={settings.notifications.attentionMode}
+              onChange={(attentionMode) =>
+                update({
+                  notifications: {
+                    ...settings.notifications,
+                    attentionMode,
+                  },
+                })
+              }
+            />
+          </div>
+          <span className="text-xs text-fg-muted">
+            {attentionHint(settings.notifications.attentionMode)}
+          </span>
+        </div>
+
+        <label className="flex items-start justify-between gap-4 cursor-pointer select-none">
+          <span className="flex flex-col">
+            <span className="text-sm text-fg">{strings.settings.errorNotificationsLabel}</span>
+            <span className="text-xs text-fg-muted">
+              {strings.settings.errorNotificationsHint}
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            checked={settings.notifications.errorNotifications}
+            onChange={(event) =>
+              update({
+                notifications: {
+                  ...settings.notifications,
+                  errorNotifications: event.target.checked,
+                },
+              })
+            }
+            className="mt-1 size-4 accent-[var(--color-accent-fill)] cursor-pointer"
+          />
+        </label>
       </section>
 
       <section className="rounded-[12px] border border-line bg-surface p-4 flex flex-col gap-4">

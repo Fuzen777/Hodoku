@@ -1549,7 +1549,7 @@ dependencies = [
 
 [[package]]
 name = "hodoku-cli"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "clap",
  "ctrlc",
@@ -1562,7 +1562,7 @@ dependencies = [
 
 [[package]]
 name = "hodoku-core"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "dirs",
  "encoding_rs",
@@ -1579,7 +1579,7 @@ dependencies = [
 
 [[package]]
 name = "hodoku-desktop"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "hodoku-core",
  "serde",
@@ -1587,6 +1587,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "tauri-plugin-fuzen-notifications",
  "tauri-plugin-fuzen-title-bar",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
@@ -3589,9 +3590,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "tauri-plugin-fuzen-notifications"
+version = "0.5.0"
+source = "git+https://github.com/Fuzen777/Fuzen-UI?tag=v0.5.0#c09ac0aac97c367e301a3a8fed3bde8b9007b2b5"
+dependencies = [
+ "serde",
+ "tauri",
+ "tauri-plugin",
+ "windows",
+]
+
+[[package]]
 name = "tauri-plugin-fuzen-title-bar"
-version = "0.4.0"
-source = "git+https://github.com/Fuzen777/Fuzen-UI?tag=v0.4.0#00686db63612e0f7a8c5da3ca714a81bc4204151"
+version = "0.5.0"
+source = "git+https://github.com/Fuzen777/Fuzen-UI?tag=v0.5.0#c09ac0aac97c367e301a3a8fed3bde8b9007b2b5"
 dependencies = [
  "serde",
  "tauri",

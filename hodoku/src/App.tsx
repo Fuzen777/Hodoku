@@ -40,6 +40,10 @@ const DEFAULT_SETTINGS: Settings = {
       { action: "hereDelete", enabled: true },
     ],
   },
+  notifications: {
+    attentionMode: "bringToFront",
+    errorNotifications: true,
+  },
   appearance: { theme: "auto", backdrop: "solid" },
   whatsNew: { autoOpen: true },
   lastRunVersion: null,
@@ -446,7 +450,7 @@ function HodokuApp() {
         mode="history"
         appName={strings.appName}
         appIcon={<img src="/favicon.svg" alt="" className="size-10 rounded-[8px]" />}
-        currentVersion={appInfo?.version ?? "0.1.12"}
+        currentVersion={appInfo?.version ?? "0.1.13"}
         releases={[]}
         onClose={() => setWhatsNewOpen(false)}
       />

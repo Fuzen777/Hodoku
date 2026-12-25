@@ -19,7 +19,7 @@ export function isTauri(): boolean {
 }
 
 const DEFAULT_APP_INFO: AppInfo = {
-  version: "0.1.12",
+  version: "0.1.13",
   portable: false,
   dataFolder: "C:\\Users\\Demo\\AppData\\Local\\Hodoku",
   passwordsFile: "C:\\Users\\Demo\\AppData\\Local\\Hodoku\\archive-passwords.txt",
@@ -41,6 +41,10 @@ const DEFAULT_SETTINGS: Settings = {
       { action: "folderDelete", enabled: true },
       { action: "hereDelete", enabled: true },
     ],
+  },
+  notifications: {
+    attentionMode: "bringToFront",
+    errorNotifications: true,
   },
   appearance: { theme: "auto", backdrop: "solid" },
   whatsNew: { autoOpen: true },

@@ -42,11 +42,19 @@ export interface ContextMenuStatus {
   holderPath: string | null;
 }
 
+export type AttentionMode = "notifyOnly" | "showAndFlash" | "bringToFront";
+
+export interface NotificationSettings {
+  attentionMode: AttentionMode;
+  errorNotifications: boolean;
+}
+
 export interface Settings {
   defaultPlace: UnpackPlace;
   defaultDelete: boolean;
   showWindowAfterSecs: number;
   contextMenu: ContextMenuSettings;
+  notifications: NotificationSettings;
   appearance: {
     theme: Theme;
     backdrop: WindowBackdrop;

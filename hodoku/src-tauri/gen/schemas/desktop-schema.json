@@ -2535,6 +2535,132 @@
           "markdownDescription": "Denies the save command without any pre-configured scope."
         },
         {
+          "description": "Allows Fuzen apps and their toast overlay webview to display, coordinate, and dismiss desktop notifications.\n#### This default permission set includes:\n\n- `allow-push-notification`\n- `allow-dismiss-notification`\n- `allow-open-notification`\n- `allow-get-notifications`\n- `allow-resize-overlay`\n- `allow-hide-overlay`\n- `allow-get-overlay-config`\n- `allow-set-overlay-config`\n- `allow-clear-notifications`\n- `allow-allows-notifications`",
+          "type": "string",
+          "const": "fuzen-notifications:default",
+          "markdownDescription": "Allows Fuzen apps and their toast overlay webview to display, coordinate, and dismiss desktop notifications.\n#### This default permission set includes:\n\n- `allow-push-notification`\n- `allow-dismiss-notification`\n- `allow-open-notification`\n- `allow-get-notifications`\n- `allow-resize-overlay`\n- `allow-hide-overlay`\n- `allow-get-overlay-config`\n- `allow-set-overlay-config`\n- `allow-clear-notifications`\n- `allow-allows-notifications`"
+        },
+        {
+          "description": "Enables the allows_notifications command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-notifications:allow-allows-notifications",
+          "markdownDescription": "Enables the allows_notifications command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the clear_notifications command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-notifications:allow-clear-notifications",
+          "markdownDescription": "Enables the clear_notifications command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the dismiss_notification command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-notifications:allow-dismiss-notification",
+          "markdownDescription": "Enables the dismiss_notification command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_notifications command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-notifications:allow-get-notifications",
+          "markdownDescription": "Enables the get_notifications command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_overlay_config command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-notifications:allow-get-overlay-config",
+          "markdownDescription": "Enables the get_overlay_config command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the hide_overlay command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-notifications:allow-hide-overlay",
+          "markdownDescription": "Enables the hide_overlay command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_notification command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-notifications:allow-open-notification",
+          "markdownDescription": "Enables the open_notification command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the push_notification command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-notifications:allow-push-notification",
+          "markdownDescription": "Enables the push_notification command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the resize_overlay command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-notifications:allow-resize-overlay",
+          "markdownDescription": "Enables the resize_overlay command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_overlay_config command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-notifications:allow-set-overlay-config",
+          "markdownDescription": "Enables the set_overlay_config command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the allows_notifications command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-notifications:deny-allows-notifications",
+          "markdownDescription": "Denies the allows_notifications command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the clear_notifications command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-notifications:deny-clear-notifications",
+          "markdownDescription": "Denies the clear_notifications command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the dismiss_notification command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-notifications:deny-dismiss-notification",
+          "markdownDescription": "Denies the dismiss_notification command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_notifications command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-notifications:deny-get-notifications",
+          "markdownDescription": "Denies the get_notifications command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_overlay_config command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-notifications:deny-get-overlay-config",
+          "markdownDescription": "Denies the get_overlay_config command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the hide_overlay command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-notifications:deny-hide-overlay",
+          "markdownDescription": "Denies the hide_overlay command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_notification command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-notifications:deny-open-notification",
+          "markdownDescription": "Denies the open_notification command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the push_notification command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-notifications:deny-push-notification",
+          "markdownDescription": "Denies the push_notification command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the resize_overlay command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-notifications:deny-resize-overlay",
+          "markdownDescription": "Denies the resize_overlay command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_overlay_config command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-notifications:deny-set-overlay-config",
+          "markdownDescription": "Denies the set_overlay_config command without any pre-configured scope."
+        },
+        {
           "description": "Lets the title bar say where its Maximize button is, so that Windows shows Snap Layouts there.\n#### This default permission set includes:\n\n- `allow-place-maximize-button`",
           "type": "string",
           "const": "fuzen-title-bar:default",

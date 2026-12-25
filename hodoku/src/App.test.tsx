@@ -122,10 +122,11 @@ describe("Backdrop options", () => {
     applyBackdrop("solid");
     expect(document.documentElement.getAttribute("data-backdrop")).toBe("solid");
 
+    const onSaveSettings = vi.fn(async () => {});
     render(
       <SettingsView
         appInfo={{
-          version: "0.1.8",
+          version: "0.1.13",
           portable: false,
           dataFolder: "C:\\Data",
           passwordsFile: "C:\\Data\\archive-passwords.txt",
@@ -136,6 +137,7 @@ describe("Backdrop options", () => {
           defaultDelete: false,
           showWindowAfterSecs: 3,
           contextMenu: { enabled: null, useSubmenu: true, entries: [] },
+          notifications: { attentionMode: "bringToFront", errorNotifications: true },
           appearance: { theme: "light", backdrop: "solid" },
           whatsNew: { autoOpen: true },
           lastRunVersion: null,
@@ -143,7 +145,7 @@ describe("Backdrop options", () => {
         contextMenuStatus={{ registered: false, ownedByThisCopy: false, holderPath: null }}
         passwordsBase={[]}
         passwordsPath="C:\\Data\\archive-passwords.txt"
-        onSaveSettings={async () => {}}
+        onSaveSettings={onSaveSettings}
         onSavePasswords={async () => true}
         onOpenDataFolder={vi.fn()}
         onOpenPasswordsFolder={vi.fn()}
@@ -157,5 +159,21 @@ describe("Backdrop options", () => {
     expect(screen.getByRole("button", { name: "Acrylic" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Off" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Acrylic Alt" })).not.toBeInTheDocument();
+
+    expect(screen.getByRole("button", { name: "Notify Only" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show & Flash" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Bring to Front" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show & Flash" }));
+    expect(onSaveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        notifications: { attentionMode: "showAndFlash", errorNotifications: true },
+      }),
+    );
+    fireEvent.click(screen.getByRole("checkbox", { name: /Error Notifications/i }));
+    expect(onSaveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        notifications: { attentionMode: "bringToFront", errorNotifications: false },
+      }),
+    );
   });
 });

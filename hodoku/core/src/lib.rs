@@ -4,6 +4,7 @@ pub mod atomic_file;
 pub mod cancel;
 pub mod context_menu;
 pub mod data_folder;
+pub mod notifications;
 pub mod passwords;
 pub mod pause;
 pub mod process;
