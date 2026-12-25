@@ -31,8 +31,24 @@
       "author": "Antigravity",
       "author_type": "agent",
       "ran_at": "2026-12-25T08:23:17Z"
+    },
+    {
+      "id": "4d23b419-1334-4a8f-9432-a3f97407b27d",
+      "result": "partial",
+      "evidence": "Separator is one item too low.",
+      "author": "Fuzen",
+      "author_type": "human",
+      "ran_at": "2026-12-25T09:01:36Z"
+    },
+    {
+      "id": "c67acde2-6574-473f-b86e-2624e8d5008b",
+      "result": "partial",
+      "evidence": "Fixed COMMAND_FLAGS_SEPARATOR_BEFORE from 0x40 (ECF_SEPARATORAFTER) to 0x20 (ECF_SEPARATORBEFORE) at v0.1.15. Verified with cargo fmt --all --check, clippy (-D warnings), and 6/6 context_menu unit tests. Ready for Fuzen re-check.",
+      "author": "Gemini",
+      "author_type": "agent",
+      "ran_at": "2026-12-25T23:20:59Z"
     }
   ],
   "created_at": "2026-12-25T04:06:24Z",
-  "updated_at": "2026-12-25T08:23:17Z"
+  "updated_at": "2026-12-25T23:20:59Z"
 }

@@ -8,7 +8,8 @@
   "status": "review",
   "priority": 5,
   "labels": [
-    "agent-ready"
+    "agent-ready",
+    "quick-win"
   ],
   "order": 4000.0,
   "parent": null,
@@ -55,13 +56,42 @@
       "body": "## Check Feedback Fixes (2026-12-25, v0.1.12)\n\n- **Delete icon (Option A)**: Updated `Scripts/Generate-Icons.mjs` to generate `hodoku/resources/icons/hodoku-delete.ico` (7 sizes, 16–256 px, normal icon + `#ff6467` red dot badge). Bundled via `tauri.conf.json` `bundle.resources` and `Apps/Publish-Portable.ps1` (`Coding` commit `d0629fc`).\n- **Escaped `&& Delete` labels**: `context_menu.rs` now escapes `&` → `&&` in `MUIVerb` values so Win32 menus display `Extract Smart & Delete`, `Extract to Folder & Delete`, and `Extract Here & Delete` cleanly.\n- **Separator line**: Added `set_dword` to `Registry` (`REG_DWORD`) and wrote `CommandFlags = 0x40` (`ECF_SEPARATORBEFORE`) on the first Delete entry following Keep entries in submenu mode.\n- **Verification**: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (65 core + 1 CLI + 2 desktop), `npm run check` (13/13 Vitest), and `npm run build` all passed cleanly. Moved back to `review`.",
       "created_at": "2026-12-25T08:23:18Z",
       "updated_at": "2026-12-25T08:23:18Z"
+    },
+    {
+      "id": "84d173ad-1ff7-4f02-ada5-f116cf781a02",
+      "author": "Fuzen",
+      "author_type": "human",
+      "body": "**Sent Back by Check:** Context Menu Explorer and RustyFiles (Partial)\n\nSeparator is one item too low.",
+      "created_at": "2026-12-25T09:01:36Z",
+      "updated_at": "2026-12-25T09:01:36Z"
+    },
+    {
+      "id": "fd3f7aa6-ebcc-4513-bfee-64e0983ef15f",
+      "author": "Antigravity",
+      "author_type": "agent",
+      "body": "## Design Decisions (2026-12-25 — Already Clear)\n\n**Current state**: Screenshot `.tasks/files/HODO-004/Screenshot 2026-12-25 100123.png` and `hodoku/core/src/context_menu.rs:25` confirm `COMMAND_FLAGS_SEPARATOR_BEFORE` was set to `0x40` (`ECF_SEPARATORAFTER`) instead of `0x20` (`ECF_SEPARATORBEFORE`), placing the submenu divider one item too low (below `Extract Smart & Delete`).\n\n**Fix**: Change `COMMAND_FLAGS_SEPARATOR_BEFORE` to `0x20` (`ECF_SEPARATORBEFORE`) and update the corresponding `FakeRegistry` assertion so the divider renders cleanly between `Extract Here` and `Extract Smart & Delete`.\n\n**Effort (`xs` remaining delta; `m` overall)**: Single-constant fix plus unit test update and re-verification.",
+      "created_at": "2026-12-25T20:58:23Z",
+      "updated_at": "2026-12-25T20:58:23Z"
+    },
+    {
+      "id": "9c13831e-4950-466a-9608-0dea3f285300",
+      "author": "Gemini",
+      "author_type": "agent",
+      "body": "## Implementation Summary (2026-12-25)\n\n- **Changes**: Fixed Windows submenu separator flag in context_menu.rs from 0x40 (ECF_SEPARATORAFTER) to 0x20 (ECF_SEPARATORBEFORE) so the divider sits cleanly between Extract Here and Extract Smart & Delete. Bumped v0.1.15.\n- **Verification**: cargo fmt --all --check, cargo clippy --workspace --all-targets -- -D warnings, and cargo test -p hodoku-core context_menu (6/6 passed). Moved back to Review for live menu re-check.",
+      "created_at": "2026-12-25T23:20:29Z",
+      "updated_at": "2026-12-25T23:20:29Z"
     }
   ],
-  "effort": "m",
+  "effort": "xs",
   "template": "feature",
-  "review_since": "2026-12-25T08:23:18Z",
+  "review_since": "2026-12-25T23:20:29Z",
   "changelog_entry": "**Explorer Right-Click Menu** - Adds a Hodoku submenu on supported archives with Smart, Folder, and Here extraction options (keep or delete to Recycle Bin).",
+  "files": [
+    {
+      "path": ".tasks/files/HODO-004/Screenshot 2026-12-25 100123.png"
+    }
+  ],
   "created_at": "2026-12-24T23:07:09Z",
-  "updated_at": "2026-12-25T08:23:18Z",
+  "updated_at": "2026-12-25T23:20:29Z",
   "closed_at": null
 }

@@ -23,7 +23,7 @@ const SUBMENU_VERB: &str = "Hodoku";
 const DIRECT_VERB_PREFIX: &str = "Hodoku.";
 const SFA_ROOT: &str = r"Software\Classes\SystemFileAssociations";
 /// Windows `ECF_SEPARATORBEFORE` flag for `CommandFlags` (`REG_DWORD`) inserting a separator line above a submenu item.
-const COMMAND_FLAGS_SEPARATOR_BEFORE: u32 = 0x40;
+const COMMAND_FLAGS_SEPARATOR_BEFORE: u32 = 0x20;
 
 /// Current ownership state of Hodoku's Windows right-click context menu.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -842,7 +842,7 @@ mod tests {
             None
         );
 
-        // First delete entry after keep gets escaped &&, red-dot icon, and ECF_SEPARATORBEFORE (0x40).
+        // First delete entry after keep gets escaped &&, red-dot icon, and ECF_SEPARATORBEFORE (0x20).
         assert_eq!(
             reg.get(&format!(r"{root}\03_smart_delete"), "MUIVerb")
                 .as_deref(),
@@ -855,7 +855,7 @@ mod tests {
         );
         assert_eq!(
             reg.get_dword(&format!(r"{root}\03_smart_delete"), "CommandFlags"),
-            Some(0x40)
+            Some(0x20)
         );
         // Subsequent delete entries do NOT get another separator line.
         assert_eq!(
