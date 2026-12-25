@@ -28,7 +28,7 @@
 - Windows taskbar progress bar showing aggregate queue progress (green while extracting, yellow when paused or waiting for input, red on errors).
 - Inline password prompt (parks the job so other queued archives continue, `"Save for Future"` checked by default) and inline conflict prompt (`Replace`, `Skip`, `Keep Both`, `"Apply to All"`).
 - Quick-job window suppression: right-click extractions start hidden with no white flash; fast jobs finish silently, longer jobs or prompts show the window (configurable `Show Window After` delay in Settings, default 3 s, 0 to always show), and clean auto-extract runs close after at least 1 s visible.
-- Settings view for extraction defaults, multiline shared passwords box (preserving concurrent saves), appearance, data folder shortcut, and What's New row.
+- Settings view for extraction defaults, compact drag-and-drop Archive Passwords pill list (autosave, middle-click or hover fade-overlay `×` delete, double-click inline edit, multiline paste preserving concurrent saves), appearance, data folder shortcut, and What's New row.
 - Supports NSIS installer and portable mode (`.portable.txt` marker), plus `Scripts/Hodoku - Build-Portable.cmd` publishing to `D:\Apps\Fuzen\Hodoku`.
 
 ## Explorer and File Manager Context Menu

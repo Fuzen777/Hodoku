@@ -144,7 +144,7 @@ describe("Backdrop options", () => {
         passwordsBase={[]}
         passwordsPath="C:\\Data\\archive-passwords.txt"
         onSaveSettings={async () => {}}
-        onSavePasswords={async () => {}}
+        onSavePasswords={async () => true}
         onOpenDataFolder={vi.fn()}
         onOpenPasswordsFolder={vi.fn()}
         onOpenWhatsNew={vi.fn()}

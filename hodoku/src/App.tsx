@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Archive, FolderPlus, Pause, Play, Settings as SettingsIcon, Trash2, Upload } from "lucide-react";
 import { attachTooltipHost } from "@fuzen/ui/core";
 import { WhatsNewModal } from "@fuzen/ui/react";
@@ -59,6 +59,9 @@ function HodokuApp() {
   const [contextMenuStatus, setContextMenuStatus] =
     useState<ContextMenuStatus>(EMPTY_CONTEXT_MENU_STATUS);
   const [passwordsBase, setPasswordsBase] = useState<string[]>([]);
+  const passwordsBaseRef = useRef<string[]>([]);
+  const lastPersistedPasswordsRef = useRef<string[]>([]);
+  const passwordSaveChainRef = useRef<Promise<void>>(Promise.resolve());
   const [passwordsPath, setPasswordsPath] = useState("");
   const [queue, setQueue] = useState<QueueSnapshot>({ staged: [], jobs: [] });
   const [dragging, setDragging] = useState(false);
@@ -119,6 +122,8 @@ function HodokuApp() {
       setContextMenuStatus(menuStatus);
       applyTheme(loadedSettings.appearance.theme);
       applyBackdrop(loadedSettings.appearance.backdrop);
+      passwordsBaseRef.current = loadedPasswords.passwords;
+      lastPersistedPasswordsRef.current = loadedPasswords.passwords;
       setPasswordsBase(loadedPasswords.passwords);
       setPasswordsPath(loadedPasswords.path);
       setQueue(snapshot);
@@ -188,15 +193,32 @@ function HodokuApp() {
     });
   };
 
-  const handleSavePasswords = async (base: string[], text: string) => {
-    try {
-      const updated = await api.savePasswords(base, text);
-      setPasswordsBase(updated.passwords);
-      setPasswordsPath(updated.path);
-      toast.show({ tone: "success", title: strings.settings.passwordsSaved });
-    } catch {
-      toast.show({ tone: "error", title: strings.settings.passwordsSaveError });
-    }
+  const handleSavePasswords = async (next: string[]): Promise<boolean> => {
+    const previousUi = passwordsBaseRef.current;
+    passwordsBaseRef.current = next;
+    setPasswordsBase(next);
+
+    let succeeded = false;
+    const task = passwordSaveChainRef.current.then(async () => {
+      try {
+        const updated = await api.savePasswords(
+          lastPersistedPasswordsRef.current,
+          next.join("\n"),
+        );
+        lastPersistedPasswordsRef.current = updated.passwords;
+        passwordsBaseRef.current = updated.passwords;
+        setPasswordsBase(updated.passwords);
+        setPasswordsPath(updated.path);
+        succeeded = true;
+      } catch {
+        passwordsBaseRef.current = previousUi;
+        setPasswordsBase(previousUi);
+        toast.show({ tone: "error", title: strings.settings.passwordsSaveError });
+      }
+    });
+    passwordSaveChainRef.current = task;
+    await task;
+    return succeeded;
   };
 
   const handleAddArchives = async () => {
@@ -424,7 +446,7 @@ function HodokuApp() {
         mode="history"
         appName={strings.appName}
         appIcon={<img src="/favicon.svg" alt="" className="size-10 rounded-[8px]" />}
-        currentVersion={appInfo?.version ?? "0.1.8"}
+        currentVersion={appInfo?.version ?? "0.1.9"}
         releases={[]}
         onClose={() => setWhatsNewOpen(false)}
       />

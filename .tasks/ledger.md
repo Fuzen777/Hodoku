@@ -13,4 +13,5 @@
 
 ### Improved
 
+- **HODO-013** - **Archive Passwords Pill List** - Replaced the Settings password box with compact drag-and-drop pills featuring autosave, middle-click or hover delete, and double-click editing.
 - **HODO-011** - **Faster Large ZIP Extraction** - Unpacks large files inside ZIP archives in parallel while keeping small files sequential.

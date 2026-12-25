@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { FolderOpen } from "lucide-react";
 import { WhatsNewAboutRow } from "@fuzen/ui/react";
 import { strings } from "../strings";
@@ -12,6 +11,7 @@ import type {
 } from "../types";
 import { Button } from "./Button";
 import { NumberStepper } from "./NumberStepper";
+import { PasswordPills } from "./PasswordPills";
 import { SegmentedControl } from "./SegmentedControl";
 
 export interface SettingsViewProps {
@@ -21,7 +21,7 @@ export interface SettingsViewProps {
   passwordsBase: string[];
   passwordsPath: string;
   onSaveSettings: (next: Settings) => Promise<void>;
-  onSavePasswords: (base: string[], text: string) => Promise<void>;
+  onSavePasswords: (next: string[]) => Promise<boolean>;
   onOpenDataFolder: () => void;
   onOpenPasswordsFolder: () => void;
   onOpenWhatsNew: () => void;
@@ -51,11 +51,6 @@ export function SettingsView({
   onOpenPasswordsFolder,
   onOpenWhatsNew,
 }: SettingsViewProps) {
-  const initialBoxText = passwordsBase.join("\n");
-  const [boxText, setBoxText] = useState(initialBoxText);
-  const [savingPasswords, setSavingPasswords] = useState(false);
-  const isDirty = boxText !== initialBoxText;
-
   const update = (patch: Partial<Settings>) => {
     void onSaveSettings({ ...settings, ...patch });
   };
@@ -81,15 +76,6 @@ export function SettingsView({
       tooltip: appInfo.backdropSupport.acrylic ? undefined : strings.settings.backdropUnavailable,
     },
   ];
-
-  const handleSavePasswords = async () => {
-    setSavingPasswords(true);
-    try {
-      await onSavePasswords(passwordsBase, boxText);
-    } finally {
-      setSavingPasswords(false);
-    }
-  };
 
   return (
     <div className="flex flex-col gap-5 pb-6">
@@ -188,44 +174,11 @@ export function SettingsView({
           </Button>
         </div>
 
-        <textarea
-          value={boxText}
-          onChange={(event) => setBoxText(event.target.value)}
-          placeholder={strings.settings.passwordsPlaceholder}
-          rows={5}
-          spellCheck={false}
-          className="w-full rounded-[8px] border border-line bg-control p-2.5 font-mono text-xs text-fg outline-none focus:border-progress-fill resize-y"
-        />
+        <PasswordPills passwords={passwordsBase} onChange={onSavePasswords} />
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="truncate text-[11px] font-mono text-fg-muted" data-tooltip={passwordsPath}>
-            {passwordsPath}
-          </span>
-          <div className="flex items-center gap-2">
-            {isDirty && (
-              <span className="text-xs font-medium text-warning">
-                {strings.settings.unsavedChanges}
-              </span>
-            )}
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={!isDirty || savingPasswords}
-              onClick={() => setBoxText(initialBoxText)}
-            >
-              {strings.settings.discard}
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              loading={savingPasswords}
-              disabled={!isDirty}
-              onClick={() => void handleSavePasswords()}
-            >
-              {strings.settings.save}
-            </Button>
-          </div>
-        </div>
+        <span className="truncate text-[11px] font-mono text-fg-muted" data-tooltip={passwordsPath}>
+          {passwordsPath}
+        </span>
       </section>
 
       <section className="rounded-[12px] border border-line bg-surface p-4 flex flex-col gap-4">
