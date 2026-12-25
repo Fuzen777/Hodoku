@@ -304,6 +304,7 @@ fn run_extract(opts: ExtractOptions, cancel: &CancelToken) -> ExitCode {
 
     let (passwords, password_store) = load_passwords(&cli_passwords, no_saved_passwords);
     let disks = SystemDisks;
+    let drive_detector = hodoku_core::drive_kind::SystemDriveDetector::default();
     let pause = PauseToken::new();
     let mut worst_code: u8 = 0;
 
@@ -311,6 +312,9 @@ fn run_extract(opts: ExtractOptions, cancel: &CancelToken) -> ExitCode {
         let name = set.name();
         let target_folder = output.as_deref().unwrap_or_else(|| set.folder());
         let work_folder = temp_work_folder_in(target_folder);
+        let allow_parallel_zip =
+            hodoku_core::drive_kind::DriveDetector::detect(&drive_detector, target_folder)
+                .allow_parallel_zip();
         let request = Request {
             set,
             passwords: &passwords,
@@ -321,6 +325,7 @@ fn run_extract(opts: ExtractOptions, cancel: &CancelToken) -> ExitCode {
             cancel,
             pause: &pause,
             seven_zip_path: None,
+            allow_parallel_zip,
         };
 
         let last_percent = std::cell::Cell::new(None);

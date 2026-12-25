@@ -22,7 +22,7 @@ export function isTauri(): boolean {
 }
 
 const DEFAULT_APP_INFO: AppInfo = {
-  version: "0.1.19",
+  version: "0.1.20",
   portable: false,
   dataFolder: "C:\\Users\\Demo\\AppData\\Local\\Hodoku",
   passwordsFile: "C:\\Users\\Demo\\AppData\\Local\\Hodoku\\archive-passwords.txt",
@@ -34,6 +34,7 @@ const DEFAULT_SETTINGS: Settings = {
   defaultDelete: false,
   showWindowAfterSecs: 3,
   passwordPromptTimeoutSecs: 15,
+  driveConcurrency: 0,
   contextMenu: {
     enabled: null,
     useSubmenu: true,

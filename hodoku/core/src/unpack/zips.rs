@@ -349,12 +349,13 @@ fn map_read_error(error: io::Error, had_password: bool) -> Failure {
     }
 }
 
-pub(super) fn unpack(
+pub(super) fn unpack_with_min_bytes(
     parts: &[&Path],
     password: Option<&str>,
+    parallel_min_bytes: u64,
     output: &mut Output,
 ) -> Result<(), Failure> {
-    unpack_with_threshold(parts, password, DEFAULT_PARALLEL_ENTRY_MIN_BYTES, output)
+    unpack_with_threshold(parts, password, parallel_min_bytes, output)
 }
 
 /// Public benchmark helper exposing `parallel_min_bytes` (`None` disables parallel extraction).

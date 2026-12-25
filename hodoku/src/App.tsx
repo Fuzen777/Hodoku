@@ -36,6 +36,7 @@ const DEFAULT_SETTINGS: Settings = {
   defaultDelete: false,
   showWindowAfterSecs: 3,
   passwordPromptTimeoutSecs: 15,
+  driveConcurrency: 0,
   contextMenu: {
     enabled: null,
     useSubmenu: true,
@@ -574,7 +575,7 @@ function HodokuApp() {
         mode="history"
         appName={strings.appName}
         appIcon={<img src="/favicon.svg" alt="" className="size-10 rounded-[8px]" />}
-        currentVersion={appInfo?.version ?? "0.1.19"}
+        currentVersion={appInfo?.version ?? "0.1.20"}
         releases={[]}
         onClose={() => setWhatsNewOpen(false)}
       />

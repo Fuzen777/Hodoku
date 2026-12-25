@@ -16,7 +16,8 @@ use crate::unpack::UnpackPlace;
 /// Default delay (seconds) before showing the extraction window on silent right-click jobs.
 pub const DEFAULT_SHOW_WINDOW_AFTER_SECS: f64 = 3.0;
 pub const MAX_SHOW_WINDOW_AFTER_SECS: f64 = 30.0;
-/// Default inactivity timeout (seconds) for the upfront batch password prompt (`0` = wait indefinitely).
+/// Maximum manual concurrent extractions per drive setting (`0` = Auto SSD/HDD detection).
+pub const MAX_DRIVE_CONCURRENCY: u8 = 4;
 pub const DEFAULT_PASSWORD_PROMPT_TIMEOUT_SECS: u32 = 15;
 pub const MAX_PASSWORD_PROMPT_TIMEOUT_SECS: u32 = 300;
 
@@ -222,6 +223,8 @@ pub struct Settings {
     pub default_delete: bool,
     pub show_window_after_secs: f64,
     pub password_prompt_timeout_secs: u32,
+    /// `0` = Auto (SSD vs HDD detection); `1..=4` = explicit per-drive worker cap.
+    pub drive_concurrency: u8,
     pub context_menu: ContextMenuSettings,
     pub notifications: NotificationSettings,
     pub appearance: AppearanceSettings,
@@ -236,6 +239,7 @@ impl Default for Settings {
             default_delete: false,
             show_window_after_secs: DEFAULT_SHOW_WINDOW_AFTER_SECS,
             password_prompt_timeout_secs: DEFAULT_PASSWORD_PROMPT_TIMEOUT_SECS,
+            drive_concurrency: 0,
             context_menu: ContextMenuSettings::default(),
             notifications: NotificationSettings::default(),
             appearance: AppearanceSettings::default(),
@@ -258,6 +262,7 @@ impl Settings {
         self.password_prompt_timeout_secs = self
             .password_prompt_timeout_secs
             .min(MAX_PASSWORD_PROMPT_TIMEOUT_SECS);
+        self.drive_concurrency = self.drive_concurrency.min(MAX_DRIVE_CONCURRENCY);
         self.context_menu = self.context_menu.normalized();
         self
     }
@@ -335,7 +340,15 @@ mod tests {
         assert_eq!(def.default_place, UnpackPlace::Smart);
         assert!(!def.default_delete);
         assert_eq!(def.show_window_after_secs, 3.0);
+        assert_eq!(def.drive_concurrency, 0);
         assert!(def.whats_new.auto_open);
+
+        let too_many_workers = Settings {
+            drive_concurrency: 99,
+            ..Default::default()
+        }
+        .checked();
+        assert_eq!(too_many_workers.drive_concurrency, MAX_DRIVE_CONCURRENCY);
 
         let high = Settings {
             show_window_after_secs: 99.0,

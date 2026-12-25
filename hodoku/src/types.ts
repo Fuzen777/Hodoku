@@ -54,6 +54,7 @@ export interface Settings {
   defaultDelete: boolean;
   showWindowAfterSecs: number;
   passwordPromptTimeoutSecs: number;
+  driveConcurrency: number;
   contextMenu: ContextMenuSettings;
   notifications: NotificationSettings;
   appearance: {

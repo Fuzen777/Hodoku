@@ -138,6 +138,7 @@ describe("Backdrop options", () => {
           defaultDelete: false,
           showWindowAfterSecs: 3,
           passwordPromptTimeoutSecs: 15,
+          driveConcurrency: 0,
           contextMenu: { enabled: null, useSubmenu: true, entries: [] },
           notifications: { attentionMode: "bringToFront", errorNotifications: true },
           appearance: { theme: "light", backdrop: "solid" },
@@ -175,6 +176,17 @@ describe("Backdrop options", () => {
     expect(onSaveSettings).toHaveBeenCalledWith(
       expect.objectContaining({
         notifications: { attentionMode: "bringToFront", errorNotifications: false },
+      }),
+    );
+
+    expect(screen.getByRole("button", { name: "1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "2" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "3" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "4" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "2" }));
+    expect(onSaveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        driveConcurrency: 2,
       }),
     );
   });

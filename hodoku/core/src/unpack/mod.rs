@@ -182,6 +182,8 @@ pub struct Request<'a> {
     pub pause: &'a PauseToken,
     /// Optional explicit override path to `7z.exe`.
     pub seven_zip_path: Option<&'a Path>,
+    /// Allows multi-threaded extraction for large ZIP entries (`true` on SSD/default, `false` on HDD).
+    pub allow_parallel_zip: bool,
 }
 
 /// Parameters for unpacking a selected subset of entries from an `ArchiveSet`.
@@ -205,6 +207,8 @@ pub struct SelectiveRequest<'a> {
     pub pause: &'a PauseToken,
     /// Optional explicit override path to `7z.exe`.
     pub seven_zip_path: Option<&'a Path>,
+    /// Allows multi-threaded extraction for large ZIP entries (`true` on SSD/default, `false` on HDD).
+    pub allow_parallel_zip: bool,
 }
 
 /// Completed extraction summary.
@@ -326,7 +330,12 @@ fn attempt(
                 request.pause,
                 progress,
             );
-            zips::unpack(&leading, password, &mut output)?;
+            let min_bytes = if request.allow_parallel_zip {
+                zips::DEFAULT_PARALLEL_ENTRY_MIN_BYTES
+            } else {
+                u64::MAX
+            };
+            zips::unpack_with_min_bytes(&leading, password, min_bytes, &mut output)?;
             (listing, std::mem::take(&mut output.left_out))
         }
         Format::Rar => {

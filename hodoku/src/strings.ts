@@ -167,6 +167,10 @@ export const strings = {
     passwordPromptTimeout: "Upfront Password Timeout",
     passwordPromptTimeoutHint:
       "Seconds of inactivity before starting unlocked archives and moving locked ones to the back of the queue. Set to 0 to wait indefinitely.",
+    driveConcurrency: "Concurrent Extractions per Drive",
+    driveConcurrencyHint:
+      "Auto runs 2 at once on SSDs and 1 on spinning hard drives. Cross-drive extractions always run in parallel.",
+    driveConcurrencyAuto: "Auto",
     secondsUnit: "s",
     decrease: "Decrease",
     increase: "Increase",

@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "id": "HODO-022",
+  "aliases": [],
+  "title": "Per-Drive Parallel Extraction and Shortest-Job-First Queueing",
+  "description": "## Goal\n\n- Make sure we limit per drive concurrent extraction, not overall.\n- What about concurrent extraction on a given drive ? Would it be faster if for instance we have one archive with regular-sized items and another with big items or do either of these already use the full drive’s speed ?\n\n## Behavior\n\n## Out of Scope\n",
+  "type": "feature",
+  "status": "review",
+  "priority": 5,
+  "labels": [
+    "agent-ready"
+  ],
+  "order": 16000.0,
+  "parent": null,
+  "blocked_by": [],
+  "related": [
+    "HODO-021",
+    "HODO-023"
+  ],
+  "comments": [
+    {
+      "id": "5ff97dd5-f705-428d-ad89-d9ee4f67a0a5",
+      "author": "Antigravity",
+      "author_type": "agent",
+      "body": "## Design Decisions (2026-12-25)\n\n1. **Per-drive concurrency (auto SSD vs HDD)**: Keep cross-drive extractions unbounded (already per-drive in `queue.rs`). Detect SSD vs spinning HDD on Windows via `IOCTL_STORAGE_QUERY_PROPERTY` (`StorageDeviceSeekPenaltyProperty`, no admin rights needed): keep spinning HDDs (`F:`) strictly at **1** concurrent archive, and allow **2** concurrent archives on SSDs (`D:`), validating the exact speedup with a real benchmark on `D:` (SSD) and `F:` (HDD) before locking the SSD auto default (falling back to 1 if benchmarks don't show a real win).\n2. **Settings control**: Add a **Concurrent Extractions per Drive** setting (`Auto`, `1`, `2`, `3`, `4`) in Settings → Extraction Defaults, defaulting to `Auto`.\n3. **Adaptive intra-ZIP parallelism (HODO-011)**: Keep parallel large-entry ZIP extraction (`>= 4 MiB`, up to 4 threads) enabled on SSDs, and gate/disable it on detected HDDs if benchmarking on `F:` confirms sequential writes are faster on spinning disks.\n4. **Shortest-Job-First (SJF) batch ordering**: When queueing several archives at once on a drive, sort newly queued unlocked items so faster-to-finish archives start first (using compressed size on disk, or preflight file-count/uncompressed-size estimate when available from `@HODO-021`). Never preempt an already-running job, and keep skipped/timed-out locked archives pushed to the back.\n\n**Current state**: `hodoku/core/src/queue.rs` already runs one independent worker per destination drive with no global cap (`drive_queues` / `active_drives`), and `hodoku/core/src/unpack/zips.rs` runs up to 4 threads on entries `>= 4 MiB` unconditionally.\n\n**Assumed, not discussed**: Cross-drive extractions (e.g., reading from `F:` and writing to `D:`) schedule on the destination (write-heavy) drive; if Windows cannot determine seek penalty (e.g., network share or virtual volume), default conservatively to `1`.\n\n**Effort (`m`)**: Windows SSD/HDD drive-type detection, per-drive worker pool with configurable concurrency limit, SJF queue ordering, Settings control, adaptive ZIP threshold, `D:`/`F:` benchmark verification, and unit tests.",
+      "created_at": "2026-12-25T21:21:22Z",
+      "updated_at": "2026-12-25T21:21:22Z"
+    },
+    {
+      "id": "f08a9fbd-c45c-4eb5-a446-c90db6e24372",
+      "author": "Gemini",
+      "author_type": "agent",
+      "body": "Implemented per-drive parallel extraction, Windows SSD/HDD detection (IOCTL_STORAGE_QUERY_PROPERTY / StorageDeviceSeekPenaltyProperty, no admin), adaptive intra-ZIP parallelism, SJF batch ordering, and Settings -> Extraction Defaults -> Concurrent Extractions per Drive (Auto, 1, 2, 3, 4).\n\nAlso fixed a real worker-spawn bug caught by tests: plan_drive_spawns now uses (active + queued).min(max_workers) instead of queued.min(max_workers) so raising concurrency or adding a second job wakes another worker while one is already active.\n\n## D: / F: Benchmark (release hodoku.exe, ManySmall-2500.zip + Slow-Large-160MB.zip)\n- Drive detection: D:=Ssd (Samsung SSD 860 EVO 1TB), F:=Unknown (WDC WD10EZRX Green HDD reports MediaType=Unspecified)\n- D: sequential (1+1) 1,903 ms vs parallel (2 concurrent) 1,390 ms (27% faster)\n- F: sequential (1+1) 2,318 ms vs parallel (2 concurrent) 1,468 ms (37% faster warm-cache; kept at 1 conservatively in Auto, user can override to 2-4)\n\nVerified: cargo fmt, clippy -D warnings, 78 core + 1 CLI + 2 desktop tests, npm run check (28/28 Vitest), vite build. Bumped v0.1.20.",
+      "created_at": "2026-12-25T23:49:39Z",
+      "updated_at": "2026-12-25T23:49:39Z"
+    }
+  ],
+  "effort": "m",
+  "template": "feature",
+  "review_since": "2026-12-25T23:49:39Z",
+  "changelog_entry": "**Faster Multi-Archive Extraction** - Auto-detects SSD vs HDD per drive, starts faster-to-finish archives first, and adds a Concurrent Extractions per Drive setting.",
+  "created_at": "2026-12-25T20:36:49Z",
+  "updated_at": "2026-12-25T23:49:39Z",
+  "closed_at": null
+}

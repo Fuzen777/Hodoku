@@ -13,11 +13,12 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::cancel::CancelToken;
+use crate::drive_kind::{DriveDetector, SystemDriveDetector};
 use crate::passwords::PasswordStore;
 use crate::pause::PauseToken;
 use crate::room::{self, DiskSpace, SystemDisks};
 use crate::session_passwords::SessionPasswords;
-use crate::settings::DEFAULT_PASSWORD_PROMPT_TIMEOUT_SECS;
+use crate::settings::{DEFAULT_PASSWORD_PROMPT_TIMEOUT_SECS, MAX_DRIVE_CONCURRENCY};
 use crate::unpack::{
     self, ArchiveSet, Conflict, ConflictAction, ConflictResolution, PreflightResult, Progress,
     Request, SelectiveRequest, UnpackError, UnpackPlace, UnpackProblem, is_supported_archive_path,
@@ -276,7 +277,8 @@ struct Inner {
     staged: Vec<(ArchiveSet, StagedArchive)>,
     jobs: Vec<JobEntry>,
     drive_queues: HashMap<String, VecDeque<JobId>>,
-    active_drives: HashSet<String>,
+    active_drive_workers: HashMap<String, usize>,
+    drive_concurrency: u8,
     upfront_gate: Option<UpfrontGate>,
     gate_timer_running: bool,
     password_prompt_timeout_secs: u32,
@@ -289,6 +291,7 @@ pub struct ExtractionQueue {
     passwords: PasswordStore,
     session_passwords: Arc<SessionPasswords>,
     disks: Arc<dyn DiskSpace>,
+    drive_detector: Arc<dyn DriveDetector>,
     seven_zip_path: Option<PathBuf>,
     on_event: Arc<dyn Fn(QueueEvent) + Send + Sync>,
     shut_down_flag: AtomicBool,
@@ -317,12 +320,31 @@ impl ExtractionQueue {
         seven_zip_path: Option<PathBuf>,
         on_event: Arc<dyn Fn(QueueEvent) + Send + Sync>,
     ) -> Arc<Self> {
+        Self::new_with_drive_detector(
+            passwords,
+            session_passwords,
+            disks,
+            Arc::new(SystemDriveDetector::default()),
+            seven_zip_path,
+            on_event,
+        )
+    }
+
+    pub fn new_with_drive_detector(
+        passwords: PasswordStore,
+        session_passwords: Arc<SessionPasswords>,
+        disks: Arc<dyn DiskSpace>,
+        drive_detector: Arc<dyn DriveDetector>,
+        seven_zip_path: Option<PathBuf>,
+        on_event: Arc<dyn Fn(QueueEvent) + Send + Sync>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             inner: Mutex::new(Inner {
                 staged: Vec::new(),
                 jobs: Vec::new(),
                 drive_queues: HashMap::new(),
-                active_drives: HashSet::new(),
+                active_drive_workers: HashMap::new(),
+                drive_concurrency: 0,
                 upfront_gate: None,
                 gate_timer_running: false,
                 password_prompt_timeout_secs: DEFAULT_PASSWORD_PROMPT_TIMEOUT_SECS,
@@ -332,6 +354,7 @@ impl ExtractionQueue {
             passwords,
             session_passwords,
             disks,
+            drive_detector,
             seven_zip_path,
             on_event,
             shut_down_flag: AtomicBool::new(false),
@@ -368,6 +391,59 @@ impl ExtractionQueue {
         if let Some(gate) = inner.upfront_gate.as_mut() {
             gate.timeout_secs = secs;
         }
+    }
+
+    /// Updates per-drive extraction concurrency (`0` = Auto SSD/HDD detection; `1..=4` = fixed cap)
+    /// and immediately spawns extra workers for any drive with queued work below the new cap.
+    pub fn set_drive_concurrency(self: &Arc<Self>, concurrency: u8) {
+        let clamped = concurrency.min(MAX_DRIVE_CONCURRENCY);
+        let spawns = {
+            let mut inner = self
+                .inner
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            inner.drive_concurrency = clamped;
+            if inner.shutting_down {
+                Vec::new()
+            } else {
+                let drives: Vec<String> = inner
+                    .drive_queues
+                    .iter()
+                    .filter(|(_, q)| !q.is_empty())
+                    .map(|(d, _)| d.clone())
+                    .collect();
+                let mut to_spawn = Vec::new();
+                for drive in drives {
+                    let sample = sample_folder_for_drive(&inner, &drive);
+                    let max_workers =
+                        self.max_workers_for_drive(clamped, &drive, sample.as_deref());
+                    let count = plan_drive_spawns(&mut inner, &drive, max_workers);
+                    if count > 0 {
+                        to_spawn.push((drive, count));
+                    }
+                }
+                to_spawn
+            }
+        };
+        for (drive, count) in spawns {
+            for _ in 0..count {
+                self.spawn_drive_worker(drive.clone());
+            }
+        }
+    }
+
+    fn max_workers_for_drive(
+        &self,
+        drive_concurrency: u8,
+        drive: &str,
+        sample_folder: Option<&Path>,
+    ) -> usize {
+        if drive_concurrency > 0 {
+            return usize::from(drive_concurrency.min(MAX_DRIVE_CONCURRENCY));
+        }
+        let drive_root = format!(r"{drive}\");
+        let target = sample_folder.unwrap_or_else(|| Path::new(&drive_root));
+        self.drive_detector.detect(target).default_concurrency()
     }
 
     fn candidate_passwords(&self) -> Vec<String> {
@@ -734,9 +810,22 @@ impl ExtractionQueue {
                 .collect();
 
             if live_locked.is_empty() && inner.upfront_gate.is_none() {
+                sort_job_ids_sjf(&inner, &mut live_unlocked);
+                let mut affected_drives = Vec::new();
                 for id in live_unlocked {
-                    if let Some(drive) = push_job_to_drive_queue(&mut inner, id, false) {
-                        drives_to_spawn.push(drive);
+                    if let Some(drive) = push_job_to_drive_queue(&mut inner, id, false)
+                        && !affected_drives.contains(&drive)
+                    {
+                        affected_drives.push(drive);
+                    }
+                }
+                let cap = inner.drive_concurrency;
+                for drive in affected_drives {
+                    let sample = sample_folder_for_drive(&inner, &drive);
+                    let max_workers = self.max_workers_for_drive(cap, &drive, sample.as_deref());
+                    let count = plan_drive_spawns(&mut inner, &drive, max_workers);
+                    if count > 0 {
+                        drives_to_spawn.push((drive, count));
                     }
                 }
             } else {
@@ -769,8 +858,10 @@ impl ExtractionQueue {
         };
 
         self.emit_snapshot(snapshot);
-        for drive in drives_to_spawn {
-            self.spawn_drive_worker(drive);
+        for (drive, count) in drives_to_spawn {
+            for _ in 0..count {
+                self.spawn_drive_worker(drive.clone());
+            }
         }
         if start_timer {
             self.spawn_gate_timer();
@@ -908,6 +999,7 @@ impl ExtractionQueue {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
 
+            let mut affected_drives = Vec::new();
             for id in unlocked_parked_ids {
                 if let Some(job) = inner.jobs.iter_mut().find(|j| j.snapshot.id == id) {
                     job.session_password = Some(password.clone());
@@ -916,9 +1008,9 @@ impl ExtractionQueue {
                     job.snapshot.status = JobStatus::Queued;
                 }
                 if let Some(drive) = push_job_to_drive_queue(&mut inner, id, true)
-                    && !drives_to_spawn.contains(&drive)
+                    && !affected_drives.contains(&drive)
                 {
-                    drives_to_spawn.push(drive);
+                    affected_drives.push(drive);
                 }
             }
 
@@ -933,11 +1025,13 @@ impl ExtractionQueue {
                     }
                 }
                 if gate.locked_job_ids.is_empty() {
-                    for id in gate.held_unlocked_job_ids {
+                    let mut held = gate.held_unlocked_job_ids;
+                    sort_job_ids_sjf(&inner, &mut held);
+                    for id in held {
                         if let Some(drive) = push_job_to_drive_queue(&mut inner, id, false)
-                            && !drives_to_spawn.contains(&drive)
+                            && !affected_drives.contains(&drive)
                         {
-                            drives_to_spawn.push(drive);
+                            affected_drives.push(drive);
                         }
                     }
                 } else {
@@ -949,12 +1043,24 @@ impl ExtractionQueue {
                 }
             }
 
+            let cap = inner.drive_concurrency;
+            for drive in affected_drives {
+                let sample = sample_folder_for_drive(&inner, &drive);
+                let max_workers = self.max_workers_for_drive(cap, &drive, sample.as_deref());
+                let count = plan_drive_spawns(&mut inner, &drive, max_workers);
+                if count > 0 {
+                    drives_to_spawn.push((drive, count));
+                }
+            }
+
             build_snapshot(&inner)
         };
 
         self.emit_snapshot(snapshot);
-        for drive in drives_to_spawn {
-            self.spawn_drive_worker(drive);
+        for (drive, count) in drives_to_spawn {
+            for _ in 0..count {
+                self.spawn_drive_worker(drive.clone());
+            }
         }
     }
 
@@ -984,19 +1090,33 @@ impl ExtractionQueue {
             kept.extend(moved_locked);
             inner.jobs = kept;
 
-            for id in gate.held_unlocked_job_ids {
+            let mut held = gate.held_unlocked_job_ids;
+            sort_job_ids_sjf(&inner, &mut held);
+            let mut affected_drives = Vec::new();
+            for id in held {
                 if let Some(drive) = push_job_to_drive_queue(&mut inner, id, false)
-                    && !drives_to_spawn.contains(&drive)
+                    && !affected_drives.contains(&drive)
                 {
-                    drives_to_spawn.push(drive);
+                    affected_drives.push(drive);
+                }
+            }
+            let cap = inner.drive_concurrency;
+            for drive in affected_drives {
+                let sample = sample_folder_for_drive(&inner, &drive);
+                let max_workers = self.max_workers_for_drive(cap, &drive, sample.as_deref());
+                let count = plan_drive_spawns(&mut inner, &drive, max_workers);
+                if count > 0 {
+                    drives_to_spawn.push((drive, count));
                 }
             }
             build_snapshot(&inner)
         };
 
         self.emit_snapshot(snapshot);
-        for drive in drives_to_spawn {
-            self.spawn_drive_worker(drive);
+        for (drive, count) in drives_to_spawn {
+            for _ in 0..count {
+                self.spawn_drive_worker(drive.clone());
+            }
         }
     }
 
@@ -1069,14 +1189,20 @@ impl ExtractionQueue {
                 .entry(drive.clone())
                 .or_default()
                 .push_back(id);
-            if inner.active_drives.insert(drive.clone()) {
-                drive_to_spawn = Some(drive);
+            let cap = inner.drive_concurrency;
+            let sample = sample_folder_for_drive(&inner, &drive);
+            let max_workers = self.max_workers_for_drive(cap, &drive, sample.as_deref());
+            let count = plan_drive_spawns(&mut inner, &drive, max_workers);
+            if count > 0 {
+                drive_to_spawn = Some((drive, count));
             }
             (id, build_snapshot(&inner))
         };
         self.emit_snapshot(snapshot);
-        if let Some(drive) = drive_to_spawn {
-            self.spawn_drive_worker(drive);
+        if let Some((drive, count)) = drive_to_spawn {
+            for _ in 0..count {
+                self.spawn_drive_worker(drive.clone());
+            }
         }
         job_id
     }
@@ -1112,14 +1238,20 @@ impl ExtractionQueue {
                 .entry(drive.clone())
                 .or_default()
                 .push_front(job_id);
-            if inner.active_drives.insert(drive.clone()) {
-                drive_to_spawn = Some(drive);
+            let cap = inner.drive_concurrency;
+            let sample = sample_folder_for_drive(&inner, &drive);
+            let max_workers = self.max_workers_for_drive(cap, &drive, sample.as_deref());
+            let count = plan_drive_spawns(&mut inner, &drive, max_workers);
+            if count > 0 {
+                drive_to_spawn = Some((drive, count));
             }
             build_snapshot(&inner)
         };
         self.emit_snapshot(snapshot);
-        if let Some(drive) = drive_to_spawn {
-            self.spawn_drive_worker(drive);
+        if let Some((drive, count)) = drive_to_spawn {
+            for _ in 0..count {
+                self.spawn_drive_worker(drive.clone());
+            }
         }
     }
 
@@ -1289,14 +1421,20 @@ impl ExtractionQueue {
                 .entry(drive.clone())
                 .or_default()
                 .push_front(job_id);
-            if inner.active_drives.insert(drive.clone()) {
-                drive_to_spawn = Some(drive);
+            let cap = inner.drive_concurrency;
+            let sample = sample_folder_for_drive(&inner, &drive);
+            let max_workers = self.max_workers_for_drive(cap, &drive, sample.as_deref());
+            let count = plan_drive_spawns(&mut inner, &drive, max_workers);
+            if count > 0 {
+                drive_to_spawn = Some((drive, count));
             }
             build_snapshot(&inner)
         };
         self.emit_snapshot(snapshot);
-        if let Some(drive) = drive_to_spawn {
-            self.spawn_drive_worker(drive);
+        if let Some((drive, count)) = drive_to_spawn {
+            for _ in 0..count {
+                self.spawn_drive_worker(drive.clone());
+            }
         }
     }
 
@@ -1356,13 +1494,32 @@ impl ExtractionQueue {
     fn spawn_drive_worker(self: &Arc<Self>, drive: String) {
         let queue = Arc::clone(self);
         thread::spawn(move || {
-            loop {
-                if queue.shut_down_flag.load(Ordering::SeqCst) {
-                    let mut inner = queue
+            struct WorkerGuard<'a> {
+                queue: &'a ExtractionQueue,
+                drive: &'a str,
+            }
+            impl Drop for WorkerGuard<'_> {
+                fn drop(&mut self) {
+                    let mut inner = self
+                        .queue
                         .inner
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    inner.active_drives.remove(&drive);
+                    if let Some(count) = inner.active_drive_workers.get_mut(self.drive) {
+                        *count = count.saturating_sub(1);
+                        if *count == 0 {
+                            inner.active_drive_workers.remove(self.drive);
+                        }
+                    }
+                }
+            }
+            let _guard = WorkerGuard {
+                queue: &queue,
+                drive: &drive,
+            };
+
+            loop {
+                if queue.shut_down_flag.load(Ordering::SeqCst) {
                     return;
                 }
 
@@ -1376,7 +1533,6 @@ impl ExtractionQueue {
                         .get_mut(&drive)
                         .and_then(VecDeque::pop_front);
                     let Some(job_id) = job_id else {
-                        inner.active_drives.remove(&drive);
                         return;
                     };
                     let Some(job) = inner.jobs.iter_mut().find(|j| j.snapshot.id == job_id) else {
@@ -1449,6 +1605,7 @@ impl ExtractionQueue {
 
         let target = target_folder.unwrap_or_else(|| set.folder());
         let work_folder = temp_work_folder_in(target);
+        let allow_parallel_zip = self.drive_detector.detect(target).allow_parallel_zip();
 
         let started_at = Instant::now();
         let mut last_emit = Instant::now() - PROGRESS_THROTTLE;
@@ -1558,6 +1715,7 @@ impl ExtractionQueue {
                 cancel,
                 pause,
                 seven_zip_path: self.seven_zip_path.as_deref(),
+                allow_parallel_zip,
             };
             unpack::unpack_selected(&selective, &mut on_progress, &mut on_conflict)
         } else {
@@ -1571,6 +1729,7 @@ impl ExtractionQueue {
                 cancel,
                 pause,
                 seven_zip_path: self.seven_zip_path.as_deref(),
+                allow_parallel_zip,
             };
             unpack::unpack(&request, &mut on_progress, &mut on_conflict)
         };
@@ -1659,7 +1818,59 @@ fn push_job_to_drive_queue(inner: &mut Inner, job_id: JobId, front: bool) -> Opt
             queue.push_back(job_id);
         }
     }
-    inner.active_drives.insert(drive.clone()).then_some(drive)
+    Some(drive)
+}
+
+fn plan_drive_spawns(inner: &mut Inner, drive: &str, max_workers: usize) -> usize {
+    let queued = inner.drive_queues.get(drive).map_or(0, VecDeque::len);
+    let active = inner.active_drive_workers.get(drive).copied().unwrap_or(0);
+    let target = active.saturating_add(queued).min(max_workers);
+    if active < target {
+        inner.active_drive_workers.insert(drive.to_owned(), target);
+        target - active
+    } else {
+        0
+    }
+}
+
+fn sample_folder_for_drive(inner: &Inner, drive: &str) -> Option<PathBuf> {
+    let first_id = inner.drive_queues.get(drive)?.front().copied()?;
+    let job = inner.jobs.iter().find(|j| j.snapshot.id == first_id)?;
+    Some(
+        job.target_folder
+            .clone()
+            .unwrap_or_else(|| job.set.folder().to_path_buf()),
+    )
+}
+
+/// Estimates extraction work cost for Shortest-Job-First batch ordering.
+/// Each file incurs an approximate 512 KiB metadata/Defender overhead weight.
+fn sjf_cost(job: &JobEntry) -> u64 {
+    const FILE_OVERHEAD_BYTES: u64 = 512 * 1024;
+    if job.snapshot.progress.bytes_total > 0 || job.snapshot.progress.files_total > 0 {
+        job.snapshot.progress.bytes_total.saturating_add(
+            job.snapshot
+                .progress
+                .files_total
+                .saturating_mul(FILE_OVERHEAD_BYTES),
+        )
+    } else {
+        job.set
+            .parts()
+            .map(|p| fs::metadata(p).map_or(0, |m| m.len()))
+            .sum()
+    }
+}
+
+fn sort_job_ids_sjf(inner: &Inner, job_ids: &mut [JobId]) {
+    job_ids.sort_by_key(|&id| {
+        let cost = inner
+            .jobs
+            .iter()
+            .find(|j| j.snapshot.id == id)
+            .map_or(u64::MAX, sjf_cost);
+        (cost, id)
+    });
 }
 
 fn build_snapshot(inner: &Inner) -> QueueSnapshot {
@@ -1987,5 +2198,244 @@ mod tests {
         assert_eq!(fs::read(out_dir.join("keep.txt")).unwrap(), b"wanted");
         assert!(!out_dir.join("skip.txt").exists());
         assert!(!out_dir.join("other.txt").exists());
+    }
+
+    struct FixedDriveDetector(crate::drive_kind::DriveKind);
+    impl DriveDetector for FixedDriveDetector {
+        fn detect(&self, _folder: &Path) -> crate::drive_kind::DriveKind {
+            self.0
+        }
+    }
+
+    #[test]
+    fn auto_concurrency_matches_drive_kind_and_manual_override() {
+        use crate::drive_kind::DriveKind;
+        use std::sync::atomic::AtomicUsize;
+
+        let dir = tempfile::tempdir().unwrap();
+        let queue_ssd = ExtractionQueue::new_with_drive_detector(
+            PasswordStore::at(dir.path().join("pw1.txt")),
+            Arc::new(SessionPasswords::new()),
+            Arc::new(Roomy),
+            Arc::new(FixedDriveDetector(DriveKind::Ssd)),
+            None,
+            Arc::new(|_| {}),
+        );
+        let queue_hdd = ExtractionQueue::new_with_drive_detector(
+            PasswordStore::at(dir.path().join("pw2.txt")),
+            Arc::new(SessionPasswords::new()),
+            Arc::new(Roomy),
+            Arc::new(FixedDriveDetector(DriveKind::Hdd)),
+            None,
+            Arc::new(|_| {}),
+        );
+        let queue_unknown = ExtractionQueue::new_with_drive_detector(
+            PasswordStore::at(dir.path().join("pw3.txt")),
+            Arc::new(SessionPasswords::new()),
+            Arc::new(Roomy),
+            Arc::new(FixedDriveDetector(DriveKind::Unknown)),
+            None,
+            Arc::new(|_| {}),
+        );
+
+        assert_eq!(queue_ssd.max_workers_for_drive(0, "D:", None), 2);
+        assert_eq!(queue_hdd.max_workers_for_drive(0, "F:", None), 1);
+        assert_eq!(queue_unknown.max_workers_for_drive(0, "Z:", None), 1);
+        assert_eq!(queue_hdd.max_workers_for_drive(2, "F:", None), 2);
+        assert_eq!(queue_ssd.max_workers_for_drive(99, "D:", None), 4);
+
+        // Verify SSD actually runs 2 concurrent jobs on the same drive (distinct target folders
+        // so `destination_lock` does not serialize their conflict callbacks).
+        let sub_a = dir.path().join("sub_a");
+        let sub_b = dir.path().join("sub_b");
+        fs::create_dir_all(&sub_a).unwrap();
+        fs::create_dir_all(&sub_b).unwrap();
+        let a = sub_a.join("A.zip");
+        let b = sub_b.join("B.zip");
+        make_zip(&a, &[("a.txt", b"alpha")], None);
+        make_zip(&b, &[("b.txt", b"beta")], None);
+        fs::write(sub_a.join("a.txt"), b"old-a").unwrap();
+        fs::write(sub_b.join("b.txt"), b"old-b").unwrap();
+
+        let max_conflicts = Arc::new(AtomicUsize::new(0));
+        let max_conflicts_cb = Arc::clone(&max_conflicts);
+        let ssd_live = ExtractionQueue::new_with_drive_detector(
+            PasswordStore::at(dir.path().join("pw4.txt")),
+            Arc::new(SessionPasswords::new()),
+            Arc::new(Roomy),
+            Arc::new(FixedDriveDetector(DriveKind::Ssd)),
+            None,
+            Arc::new(move |ev| {
+                let QueueEvent::Snapshot(snap) = ev;
+                let waiting = snap
+                    .jobs
+                    .iter()
+                    .filter(|j| matches!(j.status, JobStatus::NeedsConflict { .. }))
+                    .count();
+                max_conflicts_cb.fetch_max(waiting, Ordering::SeqCst);
+            }),
+        );
+        let ids = ssd_live
+            .enqueue_paths(&[a, b], UnpackPlace::Smart, false, None)
+            .job_ids;
+        wait_until(|| max_conflicts.load(Ordering::SeqCst) == 2);
+        for id in ids {
+            ssd_live.resolve_conflict(
+                id,
+                Some(ConflictResolution {
+                    action: ConflictAction::KeepBoth,
+                    apply_to_all: false,
+                }),
+            );
+        }
+        wait_until(|| {
+            ssd_live
+                .snapshot()
+                .jobs
+                .iter()
+                .all(|j| matches!(j.status, JobStatus::Done { .. }))
+        });
+
+        // Verify HDD serializes to 1, then manual override to 2 wakes the second worker.
+        let sub_c = dir.path().join("sub_c");
+        let sub_d = dir.path().join("sub_d");
+        fs::create_dir_all(&sub_c).unwrap();
+        fs::create_dir_all(&sub_d).unwrap();
+        let c = sub_c.join("C.zip");
+        let d = sub_d.join("D.zip");
+        make_zip(&c, &[("c.txt", b"gamma")], None);
+        make_zip(&d, &[("d.txt", b"delta")], None);
+        fs::write(sub_c.join("c.txt"), b"old-c").unwrap();
+        fs::write(sub_d.join("d.txt"), b"old-d").unwrap();
+
+        let hdd_live = ExtractionQueue::new_with_drive_detector(
+            PasswordStore::at(dir.path().join("pw5.txt")),
+            Arc::new(SessionPasswords::new()),
+            Arc::new(Roomy),
+            Arc::new(FixedDriveDetector(DriveKind::Hdd)),
+            None,
+            Arc::new(|_| {}),
+        );
+        let hdd_ids = hdd_live
+            .enqueue_paths(&[c, d], UnpackPlace::Smart, false, None)
+            .job_ids;
+        wait_until(|| {
+            hdd_live
+                .snapshot()
+                .jobs
+                .iter()
+                .filter(|j| matches!(j.status, JobStatus::NeedsConflict { .. }))
+                .count()
+                == 1
+        });
+        thread::sleep(Duration::from_millis(80));
+        assert_eq!(
+            hdd_live
+                .snapshot()
+                .jobs
+                .iter()
+                .filter(|j| matches!(j.status, JobStatus::NeedsConflict { .. }))
+                .count(),
+            1
+        );
+        hdd_live.set_drive_concurrency(2);
+        wait_until(|| {
+            hdd_live
+                .snapshot()
+                .jobs
+                .iter()
+                .filter(|j| matches!(j.status, JobStatus::NeedsConflict { .. }))
+                .count()
+                == 2
+        });
+        for id in hdd_ids {
+            hdd_live.resolve_conflict(
+                id,
+                Some(ConflictResolution {
+                    action: ConflictAction::KeepBoth,
+                    apply_to_all: false,
+                }),
+            );
+        }
+        wait_until(|| {
+            hdd_live
+                .snapshot()
+                .jobs
+                .iter()
+                .all(|j| matches!(j.status, JobStatus::Done { .. }))
+        });
+    }
+
+    #[test]
+    fn sjf_batch_ordering_starts_smaller_archive_before_larger_one() {
+        use crate::drive_kind::DriveKind;
+
+        let dir = tempfile::tempdir().unwrap();
+        let big = dir.path().join("Big.zip");
+        let small = dir.path().join("Small.zip");
+        let big_payload = vec![0xAB_u8; 2 * 1024 * 1024];
+        make_zip(&big, &[("big.bin", &big_payload)], None);
+        make_zip(&small, &[("small.txt", b"tiny")], None);
+        fs::write(dir.path().join("big.bin"), b"old-big").unwrap();
+        fs::write(dir.path().join("small.txt"), b"old-small").unwrap();
+
+        let queue = ExtractionQueue::new_with_drive_detector(
+            PasswordStore::at(dir.path().join("pw.txt")),
+            Arc::new(SessionPasswords::new()),
+            Arc::new(Roomy),
+            Arc::new(FixedDriveDetector(DriveKind::Hdd)),
+            None,
+            Arc::new(|_| {}),
+        );
+
+        let ids = queue
+            .enqueue_paths(&[big, small], UnpackPlace::Smart, false, None)
+            .job_ids;
+        let big_id = ids[0];
+        let small_id = ids[1];
+
+        wait_until(|| {
+            queue
+                .snapshot()
+                .jobs
+                .iter()
+                .any(|j| matches!(j.status, JobStatus::NeedsConflict { .. }))
+        });
+        let first_conflict_id = queue
+            .snapshot()
+            .jobs
+            .iter()
+            .find(|j| matches!(j.status, JobStatus::NeedsConflict { .. }))
+            .map(|j| j.id);
+        assert_eq!(first_conflict_id, Some(small_id));
+
+        queue.resolve_conflict(
+            small_id,
+            Some(ConflictResolution {
+                action: ConflictAction::KeepBoth,
+                apply_to_all: false,
+            }),
+        );
+        wait_until(|| {
+            queue
+                .snapshot()
+                .jobs
+                .iter()
+                .any(|j| j.id == big_id && matches!(j.status, JobStatus::NeedsConflict { .. }))
+        });
+        queue.resolve_conflict(
+            big_id,
+            Some(ConflictResolution {
+                action: ConflictAction::KeepBoth,
+                apply_to_all: false,
+            }),
+        );
+        wait_until(|| {
+            queue
+                .snapshot()
+                .jobs
+                .iter()
+                .all(|j| matches!(j.status, JobStatus::Done { .. }))
+        });
     }
 }

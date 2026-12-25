@@ -6,6 +6,10 @@
 
 ### Features
 
+- **HODO-023** - Add SSD/HDD Drive Picker to Test-Ground Script *(internal)*
+- **HODO-020** - Check for RustyRAR parity *(internal)*
+- **HODO-015** - **Attention & Error Notifications** - Adds configurable attention behavior (Notify Only, Show & Flash, or Bring to Front) and Fuzen-UI desktop notifications for extraction errors.
+- **HODO-009** - **Archive Browser** - Inspect archive contents in Hodoku, open files with their default app, and extract only the files or folders you pick.
 - **HODO-003** - **Extraction Window** - Adds Hodoku's desktop window with drag-and-drop queuing, Smart/Folder/Here placement, Recycle Bin delete, inline password and conflict prompts, smart quick-job hiding, and Settings.
 - **HODO-014** - **Taskbar Progress** - Shows live extraction progress on Hodoku's Windows taskbar icon, turning yellow when paused or waiting and red on errors.
 - **HODO-016** - Testing Ground in D:\Dev *(internal)*

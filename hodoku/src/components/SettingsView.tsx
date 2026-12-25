@@ -34,6 +34,14 @@ const PLACE_OPTIONS = [
   { value: "inPlace" as const, label: strings.staged.placeHere },
 ];
 
+const DRIVE_CONCURRENCY_OPTIONS = [
+  { value: "0", label: strings.settings.driveConcurrencyAuto },
+  { value: "1", label: "1" },
+  { value: "2", label: "2" },
+  { value: "3", label: "3" },
+  { value: "4", label: "4" },
+];
+
 const THEME_OPTIONS = [
   { value: "auto" as const, label: strings.settings.themeAuto },
   { value: "light" as const, label: strings.settings.themeLight },
@@ -160,6 +168,21 @@ export function SettingsView({
             step={5}
             unit={strings.settings.secondsUnit}
             onChange={(passwordPromptTimeoutSecs) => update({ passwordPromptTimeoutSecs })}
+          />
+        </div>
+
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex flex-col max-w-md">
+            <span className="text-sm text-fg">{strings.settings.driveConcurrency}</span>
+            <span className="text-xs text-fg-muted">
+              {strings.settings.driveConcurrencyHint}
+            </span>
+          </div>
+          <SegmentedControl<string>
+            ariaLabel={strings.settings.driveConcurrency}
+            options={DRIVE_CONCURRENCY_OPTIONS}
+            value={String(settings.driveConcurrency)}
+            onChange={(driveConcurrency) => update({ driveConcurrency: Number(driveConcurrency) })}
           />
         </div>
       </section>

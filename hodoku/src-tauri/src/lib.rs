@@ -849,6 +849,7 @@ fn save_settings(
     state
         .queue
         .set_password_prompt_timeout_secs(saved.password_prompt_timeout_secs);
+    state.queue.set_drive_concurrency(saved.drive_concurrency);
     if saved.context_menu != previous.context_menu {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let portable = data_folder::portable_folder().is_some();
@@ -1355,6 +1356,7 @@ pub fn run() {
                 }),
             )?;
             queue.set_password_prompt_timeout_secs(current_settings.password_prompt_timeout_secs);
+            queue.set_drive_concurrency(current_settings.drive_concurrency);
 
             let launch_mode = match &initial_intent {
                 LaunchIntent::Manual | LaunchIntent::RemoveHandlers => LaunchMode::Manual,

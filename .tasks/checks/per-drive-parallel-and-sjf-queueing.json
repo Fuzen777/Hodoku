@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "id": "per-drive-parallel-and-sjf-queueing",
+  "title": "Per-Drive Parallel and SJF Queueing",
+  "sections": {
+    "main": [
+      {
+        "items": [
+          {
+            "id": "m-1",
+            "text": "Open Settings -> Extraction Defaults and confirm Concurrent Extractions per Drive shows Auto, 1, 2, 3, and 4."
+          },
+          {
+            "id": "m-2",
+            "text": "Drop a large archive and a small archive together on D: (SSD) and confirm the smaller archive starts first and up to 2 run concurrently."
+          }
+        ]
+      }
+    ],
+    "sub": [
+      {
+        "items": [
+          {
+            "id": "s-1",
+            "text": "Confirm F: stays at 1 in Auto mode and overriding to 2 unlocks concurrent extraction."
+          }
+        ]
+      }
+    ]
+  },
+  "steps": "",
+  "expected": "Per-drive worker limits match SSD/HDD detection or manual override, and smaller unlocked batch items start first.",
+  "tasks": [
+    "HODO-022"
+  ],
+  "runs": [
+    {
+      "id": "aa87e4a7-cbcb-4dba-a016-2c6d3ef0b2ff",
+      "result": "partial",
+      "evidence": "Automated Rust (78 core, 1 CLI, 2 desktop) and Vitest (28/28) tests passed. Live D:/F: benchmark: D:=Ssd 1,903 ms -> 1,390 ms; F:=Unknown 2,318 ms -> 1,468 ms warm-cache (kept conservatively at 1 in Auto).",
+      "author": "Gemini",
+      "author_type": "agent",
+      "ran_at": "2026-12-25T23:50:03Z"
+    }
+  ],
+  "created_at": "2026-12-25T23:49:54Z",
+  "updated_at": "2026-12-25T23:50:03Z"
+}
