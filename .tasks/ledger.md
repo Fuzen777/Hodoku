@@ -6,6 +6,8 @@
 
 ### Features
 
+- **HODO-003** - **Extraction Window** - Adds Hodoku's desktop window with drag-and-drop queuing, Smart/Folder/Here placement, Recycle Bin delete, inline password and conflict prompts, smart quick-job hiding, and Settings.
+- **HODO-014** - **Taskbar Progress** - Shows live extraction progress on Hodoku's Windows taskbar icon, turning yellow when paused or waiting and red on errors.
 - **HODO-016** - Testing Ground in D:\Dev *(internal)*
 - **HODO-006** - **App Icon & Signature Color** - Adds Hodoku's unfolded-furoshiki app icon and Murasaki purple signature color.
 - **HODO-002** - **Unpacking Engine & CLI** - Extracts zip, rar, 7z, tar, iso, cab, and split archives from Rust or the windowless hodoku command line, with password lists, conflict prompts, and progress.
@@ -13,5 +15,6 @@
 
 ### Improved
 
+- **HODO-017** - **Readable What's New Modal** - Uses an opaque theme-matched background in What's New so text stays crisp over Mica and Acrylic backdrops.
 - **HODO-013** - **Archive Passwords Pill List** - Replaced the Settings password box with compact drag-and-drop pills featuring autosave, middle-click or hover delete, and double-click editing.
 - **HODO-011** - **Faster Large ZIP Extraction** - Unpacks large files inside ZIP archives in parallel while keeping small files sequential.

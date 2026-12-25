@@ -7,7 +7,9 @@
   "type": "feature",
   "status": "pending",
   "priority": 5,
-  "labels": [],
+  "labels": [
+    "agent-ready"
+  ],
   "order": 15000.0,
   "parent": null,
   "blocked_by": [],
@@ -27,11 +29,19 @@
       "body": "## Blocked — Needs Decision (2026-12-25)\n\n- **Found**: `HODO-015` requires Fuzen-UI notifications (`tauri-plugin-fuzen-notifications` + `@fuzen/ui/tauri/react` `ToastOverlay`), which were added in local `Fuzen-UI` commit `183d82e` (`0.4.1`), but the latest GitHub release/tag on `Fuzen-UI` is still `v0.4.0` (which Hodoku, Tsundoku, and Koma all pin via release tarball + `tag = \"v0.4.0\"`). Releases are strictly user-initiated (`/release`).\n- **Decision needed**: How should Hodoku consume `Fuzen-UI` `0.4.1`?\n  1. **(Recommended)** Cut a `v0.4.1` release on `Fuzen-UI` via `/release` first, then re-add `agent-ready` to `HODO-015` so Hodoku pins the official `v0.4.1` release tarball and git tag.\n  2. Approve temporarily pinning `Fuzen-UI` directly to commit `183d82e` (or a local path) until `v0.4.1` is released.\n- **Workspace state**: Confirmed no partial edits left in working tree; returned to `Pending` and removed `agent-ready`.",
       "created_at": "2026-12-25T06:52:56Z",
       "updated_at": "2026-12-25T06:52:56Z"
+    },
+    {
+      "id": "d294b4ea-7622-446a-82da-d59b74ccd40e",
+      "author": "Antigravity",
+      "author_type": "agent",
+      "body": "## Unblocked — Fuzen-UI v0.5.0 Released (2026-12-25)\n\n- `Fuzen-UI` `v0.5.0` (`c09ac0a`) is now tagged and released with `tauri-plugin-fuzen-notifications` and `ToastOverlay`.\n- Upgrade `@fuzen/ui` to `https://github.com/Fuzen777/Fuzen-UI/releases/download/v0.5.0/fuzen-ui-0.5.0.tgz` and pin both `tauri-plugin-fuzen-title-bar` and `tauri-plugin-fuzen-notifications` to `tag = \"v0.5.0\"`.\n- All UX decisions from the earlier `## Design Decisions (2026-12-25)` comment stand unchanged (`Notify Only` / `Show & Flash` / `Bring to Front` segmented toggle, Error Notifications toggle using Fuzen-UI notifications by default when hidden or unfocused).",
+      "created_at": "2026-12-25T08:05:27Z",
+      "updated_at": "2026-12-25T08:05:27Z"
     }
   ],
   "effort": "m",
   "template": "feature",
   "created_at": "2026-12-25T05:58:57Z",
-  "updated_at": "2026-12-25T06:52:56Z",
+  "updated_at": "2026-12-25T08:05:27Z",
   "closed_at": null
 }

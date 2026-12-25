@@ -50,8 +50,8 @@
   color-scheme: light dark;
   --fui-font-sans: var(--font-sans);
   --fui-font-mono: var(--font-mono);
-  --fui-page: var(--color-page);
-  --fui-surface: var(--color-surface);
+  --fui-page: light-dark(#f3f3f3, #111111);
+  --fui-surface: light-dark(#ffffff, #171717);
   --fui-control: var(--color-control);
   --fui-control-hover: var(--color-control-hover);
   --fui-active: var(--color-active-fill);
