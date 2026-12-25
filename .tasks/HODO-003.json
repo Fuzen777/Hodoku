@@ -5,7 +5,7 @@
   "title": "Extraction Window (v1)",
   "description": "## Goal\n\nA small window to extract archives.\n\n## Behavior\n\n- Built with Tauri and Fuzen-UI.\n- Archives dropped on it or opened with it join a queue, with progress for each.\n- Extract, and Extract & Delete, which sends the archive to the Recycle Bin only once everything is extracted.\n- Saved passwords are tried before asking; a typed password that works can be saved.\n\n## Out of Scope\n\nBrowsing inside archives and creating archives.\n\n## Notes\n\n- **Asked by Fuzen:** a small RustyRAR-like app, with extract and delete and remembered passwords (APPS-014).\n- **Proposed by Claude, not confirmed:** Tauri with Fuzen-UI, the queue, and the Recycle Bin rather than a permanent delete.\n- Needs a grill before it is agent-ready.\n",
   "type": "feature",
-  "status": "pending",
+  "status": "current",
   "priority": 5,
   "labels": [
     "agent-ready"
@@ -78,6 +78,6 @@
   "review_since": "2026-12-25T03:47:39Z",
   "changelog_entry": "**Extraction Window** - Adds Hodoku's desktop window with drag-and-drop queuing, Smart/Folder/Here placement, Recycle Bin delete, inline password and conflict prompts, smart quick-job hiding, and Settings.",
   "created_at": "2026-12-24T23:07:09Z",
-  "updated_at": "2026-12-25T06:09:24Z",
+  "updated_at": "2026-12-25T06:46:18Z",
   "closed_at": null
 }

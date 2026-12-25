@@ -12,5 +12,6 @@ pub mod room;
 pub mod settings;
 pub mod sevenz_bin;
 pub mod system;
+pub mod taskbar;
 pub mod unpack;
 pub mod window_delay;

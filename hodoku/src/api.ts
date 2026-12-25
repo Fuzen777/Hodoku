@@ -19,7 +19,7 @@ export function isTauri(): boolean {
 }
 
 const DEFAULT_APP_INFO: AppInfo = {
-  version: "0.1.6",
+  version: "0.1.7",
   portable: false,
   dataFolder: "C:\\Users\\Demo\\AppData\\Local\\Hodoku",
   passwordsFile: "C:\\Users\\Demo\\AppData\\Local\\Hodoku\\archive-passwords.txt",

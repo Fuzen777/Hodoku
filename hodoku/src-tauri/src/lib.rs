@@ -18,12 +18,14 @@ use hodoku_core::queue::{
     EnqueueResult, ExtractionQueue, JobId, QueueEvent, QueueSnapshot, StageResult,
 };
 use hodoku_core::settings::{Settings, SettingsStore};
+use hodoku_core::taskbar::{self, TaskbarProgress};
 use hodoku_core::unpack::{ConflictResolution, UnpackPlace};
 use hodoku_core::window_delay::{
     LaunchMode, VisibilityAction, VisibilityInput, WindowVisibilityPolicy,
 };
 use serde::Serialize;
 use tauri::utils::config::AppDirectoriesOverride;
+use tauri::window::{ProgressBarState, ProgressBarStatus};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
@@ -32,6 +34,115 @@ const QUEUE_EVENT_NAME: &str = "hodoku://queue";
 const NAV_EVENT_NAME: &str = "hodoku://nav";
 const MONITOR_INTERVAL: Duration = Duration::from_millis(100);
 const UI_READY_FALLBACK: Duration = Duration::from_secs(3);
+const TASKBAR_PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
+
+struct TaskbarState {
+    wanted: TaskbarProgress,
+    shown: TaskbarProgress,
+    last_sent_at: Option<Instant>,
+}
+
+impl Default for TaskbarState {
+    fn default() -> Self {
+        Self {
+            wanted: TaskbarProgress::Hidden,
+            shown: TaskbarProgress::Hidden,
+            last_sent_at: None,
+        }
+    }
+}
+
+#[derive(Default)]
+struct TaskbarController {
+    state: Mutex<TaskbarState>,
+}
+
+impl TaskbarController {
+    fn update(&self, app: &AppHandle, snapshot: &QueueSnapshot) {
+        let next = taskbar::compute(snapshot);
+        let should_dispatch = {
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let kind_changed = !state.wanted.same_kind(next);
+            let value_changed = state.wanted != next;
+            if !value_changed {
+                false
+            } else if kind_changed
+                || state
+                    .last_sent_at
+                    .is_none_or(|at| at.elapsed() >= TASKBAR_PROGRESS_INTERVAL)
+            {
+                state.wanted = next;
+                state.last_sent_at = Some(Instant::now());
+                true
+            } else {
+                state.wanted = next;
+                false
+            }
+        };
+        if should_dispatch {
+            self.dispatch(app);
+        }
+    }
+
+    fn sync_visible(&self, app: &AppHandle) {
+        let needs_sync = {
+            let state = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            state.wanted != state.shown
+        };
+        if needs_sync {
+            self.dispatch(app);
+        }
+    }
+
+    fn dispatch(&self, app: &AppHandle) {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(controller) = handle.try_state::<Arc<TaskbarController>>() {
+                controller.apply_on_main(&handle);
+            }
+        });
+    }
+
+    fn apply_on_main(&self, app: &AppHandle) {
+        let wanted = {
+            let state = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if state.wanted == state.shown {
+                return;
+            }
+            state.wanted
+        };
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.set_progress_bar(progress_bar_state(wanted));
+        }
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .shown = wanted;
+    }
+}
+
+fn progress_bar_state(progress: TaskbarProgress) -> ProgressBarState {
+    let (status, value) = match progress {
+        TaskbarProgress::Hidden => (ProgressBarStatus::None, None),
+        TaskbarProgress::Indeterminate => (ProgressBarStatus::Indeterminate, None),
+        TaskbarProgress::Normal(pct) => (ProgressBarStatus::Normal, Some(pct.min(100))),
+        TaskbarProgress::Paused(pct) => (ProgressBarStatus::Paused, Some(pct.min(100))),
+        TaskbarProgress::Error(pct) => (ProgressBarStatus::Error, Some(pct.min(100))),
+    };
+    ProgressBarState {
+        status: Some(status),
+        progress: value,
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -102,6 +213,9 @@ fn reveal_main_window(app: &AppHandle, state: &AppState) {
     };
     if should_show {
         focus_window(&window);
+        if let Some(taskbar) = app.try_state::<Arc<TaskbarController>>() {
+            taskbar.sync_visible(app);
+        }
     }
 }
 
@@ -538,9 +652,14 @@ pub fn run() {
             backdrop.apply(&window, current_settings.appearance.backdrop);
             app.manage(backdrop);
 
+            let taskbar = Arc::new(TaskbarController::default());
+            app.manage(Arc::clone(&taskbar));
+
             let emitter_handle = app.handle().clone();
+            let taskbar_handle = Arc::clone(&taskbar);
             let queue = ExtractionQueue::open_default(Arc::new(move |event| {
                 let QueueEvent::Snapshot(snap) = event;
+                taskbar_handle.update(&emitter_handle, &snap);
                 let _ = emitter_handle.emit(QUEUE_EVENT_NAME, snap);
             }))?;
 
