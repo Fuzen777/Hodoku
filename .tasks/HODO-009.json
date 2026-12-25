@@ -8,16 +8,27 @@
   "status": "pending",
   "priority": 5,
   "labels": [
-    "later"
+    "later",
+    "agent-ready"
   ],
   "order": 9000.0,
   "parent": null,
   "blocked_by": [
     "HODO-003"
   ],
-  "comments": [],
+  "comments": [
+    {
+      "id": "c7d532a5-0aa0-455e-b1b3-162f3b01f650",
+      "author": "Claude",
+      "author_type": "agent",
+      "body": "## Design Decisions (2026-12-25)\n\n1. **Scope** (Fuzen's choice): look through an archive, open a file with its usual app, extract only the picked files, and change the archive: add, rename and delete files inside zip and 7z. A preview panel was not chosen.\n\n## Two Steps\n\n1. **Look and extract**: needs only @HODO-003.\n2. **Change the archive**: needs the archive-making code from @HODO-010, so it waits for that task. @HODO-010 isn't in `blocked_by`, because step 1 can start without it. Don't close this task after step 1.\n\n## Current State\n\n- Tsundoku's `core/src/unpack/mod.rs` has `list_entries`, which lists an archive's contents, and `read_zip_entry`, which reads one file from a zip. `core/src/file_preview/archive.rs` uses this code. @HODO-002 copies the `unpack` folder.\n- For the other formats, 7-Zip can list an archive and extract named files.\n\n## Assumed\n\nListed to Fuzen without objection, as reported by the project's assistant:\n- It is the same window. Double-clicking an archive shows its contents there.\n\nProposed by Claude, being told to Fuzen now:\n- A change is written to a new copy, tested, then swapped in, so a failure leaves the original intact. The replaced original goes to the Recycle Bin.\n- Rar, split archives and all other formats are read-only.\n- Editing a file opened from the archive doesn't write it back.\n\nProposed by Claude, not discussed:\n- A file opened with its usual app is extracted to a temporary folder, which is cleaned up later.\n- Changing a password-protected archive keeps its password.\n- Free space is checked first, since a change needs room for a full second copy.\n\n## Effort (`xl`)\n\nA file browser in the window plus archive editing that must never damage the original. Step 1 alone is about `m`, step 2 about `l`.",
+      "created_at": "2026-12-25T01:22:50Z",
+      "updated_at": "2026-12-25T01:22:50Z"
+    }
+  ],
+  "effort": "xl",
   "template": "feature",
   "created_at": "2026-12-24T23:07:10Z",
-  "updated_at": "2026-12-24T23:07:10Z",
+  "updated_at": "2026-12-25T01:22:50Z",
   "closed_at": null
 }

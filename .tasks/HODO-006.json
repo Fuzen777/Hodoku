@@ -8,14 +8,25 @@
   "status": "pending",
   "priority": 5,
   "labels": [
-    "design"
+    "design",
+    "agent-ready"
   ],
   "order": 6000.0,
   "parent": null,
   "blocked_by": [],
-  "comments": [],
+  "comments": [
+    {
+      "id": "9febb2d8-7e2e-437e-9004-10b51a749ce8",
+      "author": "Claude",
+      "author_type": "agent",
+      "body": "## Design Decisions (2026-12-25)\n\n1. **Shape** (Fuzen's choice, from sketches): \"Cloth open, contents rising\", an unfolded wrapping seen from the front with an arrow coming out of it. This replaces the loosening knot in the description.\n2. **Color** (Fuzen's choice): Murasaki purple, `#7e4a9e` for Signature Fill and `#c9a0e0` for Signature Text.\n\n## Chosen Sketch\n\n1024 canvas, on the shared tile. The sketch is rough and has to be refined, especially at 16 px.\n\n```svg\n<g fill=\"none\" stroke=\"#c9a0e0\" stroke-width=\"46\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n  <path d=\"M512 846 L 196 640 C 260 640 330 610 372 566\"/>\n  <path d=\"M512 846 L 828 640 C 764 640 694 610 652 566\"/>\n  <path d=\"M372 566 L 512 660 L 652 566\"/>\n  <path d=\"M512 660 L 512 846\"/>\n  <path d=\"M512 540 L 512 206\"/>\n  <path d=\"M392 326 L 512 206 L 632 326\"/>\n</g>\n```\n\n## Current State\n\n- The tile rules are under App Icons in Coding's `DESIGN.md`: 896 square with a 64 inset, `rx` 200, `#111111` fill, `#404040` outline at 12.\n- Koma's `koma/public/favicon.svg` is a finished example. Its strokes are 68 wide, against 46 in the sketch.\n\n## Assumed\n\n- Told to Fuzen, as reported by the project's assistant: add Hodoku to the signature table and to the family list in `DESIGN.md`. That file is in the Coding repo, so it is a separate commit.\n- Proposed by Claude, not discussed: thicken the strokes if the small sizes need it, and make the 16, 24 and 32 px versions separately if scaling isn't enough. Show Fuzen the finished icon before it is closed.\n\n## Effort (`s`)\n\nOne drawing, its exported sizes and two lines in `DESIGN.md`.",
+      "created_at": "2026-12-25T01:22:49Z",
+      "updated_at": "2026-12-25T01:22:49Z"
+    }
+  ],
+  "effort": "s",
   "template": "feature",
   "created_at": "2026-12-24T23:07:09Z",
-  "updated_at": "2026-12-24T23:07:09Z",
+  "updated_at": "2026-12-25T01:22:49Z",
   "closed_at": null
 }

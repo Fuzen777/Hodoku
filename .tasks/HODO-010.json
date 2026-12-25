@@ -8,16 +8,28 @@
   "status": "pending",
   "priority": 5,
   "labels": [
-    "later"
+    "later",
+    "agent-ready"
   ],
   "order": 10000.0,
   "parent": null,
   "blocked_by": [
-    "HODO-003"
+    "HODO-003",
+    "HODO-004"
   ],
-  "comments": [],
+  "comments": [
+    {
+      "id": "95ec62ee-dcf1-4582-a9ac-06407bda14c9",
+      "author": "Claude",
+      "author_type": "agent",
+      "body": "## Design Decisions (2026-12-25)\n\n1. **Right-click menu** (Fuzen's choice): Compress to 7z and Compress to Zip work at once with the defaults. Compress… opens an options window with format, level, password and split size.\n\n## Current State\n\n- Kotodama's `backend/routers/work_archive.py` is the model: `_run_7z` runs 7-Zip and reads its progress, and `_archive_work_sync` makes the archive under a temporary name with `a -t7z -mx=9 -mmt=on`, tests it with `7z t`, compares the file count, then renames it into place.\n- @HODO-002 bundles 7-Zip. @HODO-004 builds the right-click menu, but only on archives; these entries have to show on any file or folder.\n\n## Assumed\n\nListed to Fuzen without objection, as reported by the project's assistant:\n- The archive is named after the file or folder and placed next to it.\n- It is tested when done.\n- The originals are never deleted.\n- Zip and 7z only, no rar.\n\nProposed by Claude, being told to Fuzen now:\n- With several files selected, they go into one archive named after their folder.\n- The compress entries join the customizable menu (@HODO-005).\n- Name conflicts follow @HODO-002.\n\nProposed by Claude, not discussed:\n- Defaults: maximum compression for 7z, as in Kotodama, and 7-Zip's normal level for zip. Both can be changed in Settings.\n- With a password, a 7z also hides its file names. Zip uses AES-256 and can't hide them.\n- Windows may start Hodoku once per selected file, so the files have to be gathered before one archive is made.\n- An archive that fails or is cancelled leaves nothing behind.\n\n## Effort (`m`)\n\n7-Zip does the compressing and Kotodama has the pattern. New work: the options window, the menu entries and gathering several files.",
+      "created_at": "2026-12-25T01:22:50Z",
+      "updated_at": "2026-12-25T01:22:50Z"
+    }
+  ],
+  "effort": "m",
   "template": "feature",
   "created_at": "2026-12-24T23:07:10Z",
-  "updated_at": "2026-12-24T23:07:10Z",
+  "updated_at": "2026-12-25T01:23:04Z",
   "closed_at": null
 }
