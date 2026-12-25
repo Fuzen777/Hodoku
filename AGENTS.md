@@ -24,6 +24,7 @@ title: AGENTS
 | `Scripts/Check.cmd` | Runs `cargo fmt --check`, Clippy, `cargo test`, and `npm run check`. |
 | `Scripts/Generate-Icons.mjs` | Zero-dependency headless Chrome/Edge icon generator. |
 | `Scripts/Hodoku - Build-Portable.cmd` | Builds and publishes portable Hodoku to `D:\Apps\Fuzen\Hodoku` via `Apps/Publish-Portable.ps1`. |
+| `Scripts/Hodoku - TopUp-TestGround.cmd` | Creates or tops up the full v1 test archive matrix in `D:\Dev\hodoku\test-ground` (pass `-Reset` to rebuild clean). |
 
 ## Building and Testing
 

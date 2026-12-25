@@ -5,7 +5,7 @@
   "title": "Extraction Window (v1)",
   "description": "## Goal\n\nA small window to extract archives.\n\n## Behavior\n\n- Built with Tauri and Fuzen-UI.\n- Archives dropped on it or opened with it join a queue, with progress for each.\n- Extract, and Extract & Delete, which sends the archive to the Recycle Bin only once everything is extracted.\n- Saved passwords are tried before asking; a typed password that works can be saved.\n\n## Out of Scope\n\nBrowsing inside archives and creating archives.\n\n## Notes\n\n- **Asked by Fuzen:** a small RustyRAR-like app, with extract and delete and remembered passwords (APPS-014).\n- **Proposed by Claude, not confirmed:** Tauri with Fuzen-UI, the queue, and the Recycle Bin rather than a permanent delete.\n- Needs a grill before it is agent-ready.\n",
   "type": "feature",
-  "status": "review",
+  "status": "pending",
   "priority": 5,
   "labels": [
     "agent-ready"
@@ -55,6 +55,22 @@
       "body": "## Implementation Summary (2026-12-25)\n\n- **Changes**: Built Hodoku's v1 desktop app (`v0.1.3`) with Tauri 2, React 19, TypeScript, Tailwind 4, and `@fuzen/ui` v0.4.0 (`tauri-plugin-fuzen-title-bar`). Added UI-free `hodoku-core` modules: `data_folder.rs` (`.portable.txt` portable mode while keeping `archive-passwords.txt` in LocalAppData), `settings.rs` (`defaultPlace`, `defaultDelete`, `showWindowAfterSecs`, `appearance` Theme + Backdrop, `whatsNew`, unknown-field tolerance), `window_delay.rs` (`WindowVisibilityPolicy` with 1 s estimate using both byte and file rates, `Show Window After` delay, 1 s min visible hold, immediate show on attention/error/skip), `system.rs` (Windows build detection for Mica/Mica Alt/Acrylic), and `queue.rs` (per-drive serialization, cross-drive parallelism, password parking + MRU save, interactive conflict waiting, pause/resume, cancel, retry, speed/ETA). Added `hodoku/src-tauri`, `hodoku/src`, `.release.json`, `Scripts/Check.cmd`, `Scripts/Hodoku - Build-Portable.cmd`, and `Apps/Publish-Portable.ps1` support (`Coding` commit `05bb9b4`).\n- **Verification**: `cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` passed (49/49 `hodoku-core` + 1/1 `hodoku-cli` + 1/1 `hodoku-desktop`), `npm run check` passed (`tsc -b`, `eslint --max-warnings 0`, 6/6 Vitest tests), and `npm run build` produced the production bundle cleanly.\n- **Decided autonomously**: Used a lightweight local `ToastStack` component matching `DESIGN.md` Style A2 because the pinned `@fuzen/ui` v0.4.0 release tarball does not yet export `ToastProvider`/`useToast` (present in local `Fuzen-UI` 0.4.1); refactored `queue.rs` `run_job` to take `RunJobArgs` to avoid `#[allow(clippy::too_many_arguments)]`. Fixed a real ordering bug caught by unit testing `almost_done_at_deadline_stays_hidden` in `window_delay.rs`.\n- **Manual Check**: Moved to `Review` with check `Window and Queue: Extraction Window (v1)` for live desktop/Snap Layouts/backdrop/portable verification.",
       "created_at": "2026-12-25T03:47:39Z",
       "updated_at": "2026-12-25T03:47:39Z"
+    },
+    {
+      "id": "631bacea-7626-4cbd-b393-ab44e062a443",
+      "author": "Fuzen",
+      "author_type": "human",
+      "body": "**Sent Back by Check:** Window and Queue: Extraction Window (v1) (Failed)\n\n- Light mode broken in Off (solid) mode ; related to the app sometimes keeping its transparency even when set to off\n- Acrylic and Acrylic Alt are almost identical, let’s just keep Acrylic, and rename Off to Solid.",
+      "created_at": "2026-12-25T05:57:37Z",
+      "updated_at": "2026-12-25T05:57:37Z"
+    },
+    {
+      "id": "48687f4d-4ad7-4588-9a32-c77f577ee327",
+      "author": "Antigravity",
+      "author_type": "agent",
+      "body": "## Design Decisions (2026-12-25 — Check Feedback Fixes)\n\n1. **Backdrop naming & options**: Rename `Off` → `Solid` (keep `#[serde(alias = \"off\")]` for saved settings compatibility) and remove `Acrylic Alt` (keep `Solid`, `Mica`, `Mica Alt`, `Acrylic`, with `#[serde(alias = \"acrylicAlt\")]` mapped to `Acrylic`).\n2. **Solid Light Mode & transparency bug**: Fix `data-backdrop` mismatch (`index.css` matched `data-backdrop=\"solid\"` while `theme.ts` wrote `\"off\"`, leaving `body` transparent over the `#111111` native window). Ensure `Solid` renders an opaque theme-matched background in both Light and Dark modes (CSS `body` background + native window background color so transparency never lingers when switching back to `Solid`).\n\n**Current state**: `hodoku/src/index.css` line 87 uses `:root[data-backdrop=\"solid\"] body` while `hodoku/core/src/settings.rs`, `hodoku/src/types.ts`, `hodoku/src-tauri/src/appearance.rs`, and `hodoku/src/theme.ts` use `Off`/`off` and `AcrylicAlt`/`acrylicAlt`.\n\n**Effort (`l` overall; `xs` remaining delta)**: Targeted enum/CSS/appearance cleanup and test updates.",
+      "created_at": "2026-12-25T06:09:24Z",
+      "updated_at": "2026-12-25T06:09:24Z"
     }
   ],
   "effort": "l",
@@ -62,6 +78,6 @@
   "review_since": "2026-12-25T03:47:39Z",
   "changelog_entry": "**Extraction Window** - Adds Hodoku's desktop window with drag-and-drop queuing, Smart/Folder/Here placement, Recycle Bin delete, inline password and conflict prompts, smart quick-job hiding, and Settings.",
   "created_at": "2026-12-24T23:07:09Z",
-  "updated_at": "2026-12-25T03:47:39Z",
+  "updated_at": "2026-12-25T06:09:24Z",
   "closed_at": null
 }

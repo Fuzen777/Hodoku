@@ -15,8 +15,16 @@
       "author": "Antigravity",
       "author_type": "agent",
       "ran_at": "2026-12-25T04:06:24Z"
+    },
+    {
+      "id": "95189614-a9b0-4c29-973d-23025c2a011f",
+      "result": "partial",
+      "evidence": "& isn’t displayed so it reads \"Smart  Delete\" for instance ; only tested in rustyfiles and Arke, not in File Explorer. Still, perhaps we could use an icon instead for the distinction ? (Either add a red dot to Hodoku, or use a second trash icon, if that’s possible)",
+      "author": "Fuzen",
+      "author_type": "human",
+      "ran_at": "2026-12-25T06:01:56Z"
     }
   ],
   "created_at": "2026-12-25T04:06:24Z",
-  "updated_at": "2026-12-25T04:06:24Z"
+  "updated_at": "2026-12-25T06:01:56Z"
 }

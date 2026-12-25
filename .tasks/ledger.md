@@ -6,6 +6,8 @@
 
 ### Features
 
+- **HODO-016** - Testing Ground in D:\Dev *(internal)*
+- **HODO-006** - **App Icon & Signature Color** - Adds Hodoku's unfolded-furoshiki app icon and Murasaki purple signature color.
 - **HODO-002** - **Unpacking Engine & CLI** - Extracts zip, rar, 7z, tar, iso, cab, and split archives from Rust or the windowless hodoku command line, with password lists, conflict prompts, and progress.
 - **HODO-001** - **Archive Passwords** - Stores archive passwords in a plain-text list under LocalAppData, trying the most recently used first.
 

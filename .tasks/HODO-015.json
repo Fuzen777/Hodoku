@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "id": "HODO-015",
+  "aliases": [],
+  "title": "Foreground on Attention and Error Notifications",
+  "description": "",
+  "type": "feature",
+  "status": "pending",
+  "priority": 5,
+  "labels": [
+    "agent-ready"
+  ],
+  "order": 15000.0,
+  "parent": null,
+  "blocked_by": [],
+  "comments": [
+    {
+      "id": "d98886aa-9b5f-4f18-9b62-8090b2f090ab",
+      "author": "Antigravity",
+      "author_type": "agent",
+      "body": "## Design Decisions (2026-12-25)\n\n1. **Attention mode (Settings segmented toggle)**: Three escalating modes for Password and Name Conflict prompts:\n   - `Notify Only` — Send notification + flash taskbar button (do not force-show or steal focus).\n   - `Show & Flash` — Reveal the window and flash the taskbar button (never steal keyboard focus).\n   - `Bring to Front` — Reliably bring Hodoku to the front (unminimize + show + brief topmost nudge + focus), falling back to taskbar flash if another app is fullscreen.\n2. **Error notifications**: Use **Fuzen-UI notifications** (`tauri-plugin-fuzen-notifications` + `@fuzen/ui/tauri/react` `ToastOverlay`) by default when Hodoku is hidden or unfocused (clicking it focuses Hodoku), plus the window stays open. Skip redundant notifications when Hodoku is already focused.\n3. **Settings controls**: Expose **both** toggles/controls in Settings — the 3-way attention mode segmented toggle and an Error Notifications switch (plus whether to use Fuzen-UI custom notifications vs native Windows fallback if desired).\n\n**Current state**:\n- Hodoku currently calls `unminimize` + `show` + `set_focus` on `needs_attention` in `hodoku/src-tauri/src/lib.rs`, which Windows often blocks from a background process.\n- Local `C:\\Users\\Fuzen\\Coding\\Apps\\Fuzen-UI` `0.4.1` already ships `crates/tauri-plugin-fuzen-notifications` and `src/tauri/react/ToastOverlay.tsx`, but the latest GitHub tag is `v0.4.0` (which Hodoku currently pins). Before implementing `HODO-015`, check whether `Fuzen-UI` `v0.4.1` has been tagged/released (releasing it first if needed rather than depending on an untagged local path unless approved).\n\n**Assumed, not discussed**: Default attention mode is `Bring to Front` (matches the original task title), and Error Notifications defaults ON. Native Windows notifications (`tauri-plugin-notification`) serve as the fallback only if Fuzen-UI notifications are unavailable/disabled.\n\n**Effort (`m`)**: Adds `tauri-plugin-fuzen-notifications` integration + overlay window wiring (bumping `@fuzen/ui` to `0.4.1` once tagged), Win32 reliable foreground/flash helper, new Settings controls, and state-mapping unit tests.",
+      "created_at": "2026-12-25T06:35:35Z",
+      "updated_at": "2026-12-25T06:35:35Z"
+    }
+  ],
+  "effort": "m",
+  "template": "feature",
+  "created_at": "2026-12-25T05:58:57Z",
+  "updated_at": "2026-12-25T06:35:35Z",
+  "closed_at": null
+}

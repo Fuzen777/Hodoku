@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "id": "HODO-014",
+  "aliases": [],
+  "title": "Taskbar Extraction Progress",
+  "description": "",
+  "type": "feature",
+  "status": "current",
+  "priority": 5,
+  "labels": [
+    "agent-ready",
+    "quick-win"
+  ],
+  "order": 14000.0,
+  "parent": null,
+  "blocked_by": [],
+  "comments": [
+    {
+      "id": "855cef71-e599-458c-adb9-a47be930b290",
+      "author": "Antigravity",
+      "author_type": "agent",
+      "body": "## Design Decisions (2026-12-25 — Already Clear)\n\n**Current state**: Tauri 2 exposes `window.set_progress_bar(ProgressBarState { status, progress })`; sibling `Tsundoku/tsundoku/src-tauri/src/queue_status.rs` models throttled (~250 ms) main-thread taskbar updates (`None`, `Indeterminate`, `Normal`, `Paused`, `Error`).\n\n**Assumed, not discussed**: Aggregate byte progress across active jobs; green (`Normal`) while extracting, `Indeterminate` before total bytes are known, yellow (`Paused`) when all remaining jobs are paused or waiting on a password/conflict prompt, red (`Error`) when a job failed until cleared/retried, and hidden (`None`) when idle or finished cleanly. Shown whenever the window is visible (hidden quick jobs have no taskbar button).\n\n**Effort (`xs`)**: Small main-thread bridge from `ExtractionQueue` snapshots to `window.set_progress_bar` plus unit tests for state mapping.",
+      "created_at": "2026-12-25T06:09:24Z",
+      "updated_at": "2026-12-25T06:09:24Z"
+    }
+  ],
+  "effort": "xs",
+  "template": "feature",
+  "created_at": "2026-12-25T05:57:57Z",
+  "updated_at": "2026-12-25T06:44:10Z",
+  "closed_at": null
+}
