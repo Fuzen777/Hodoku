@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "notification-overlay-no-freeze",
+  "title": "Notification Overlay No Freeze",
+  "steps": "1. Unfocus Hodoku and trigger an extraction error (05-EdgeCases\\Damaged.zip) or password prompt (02-Passwords\\PromptPw-Zip.zip). 2. Hover, dismiss, and click the floating desktop toast. 3. Quit Hodoku with a toast visible and confirm clean exit with no freeze or error.",
+  "expected": "Desktop notifications show, resize, dismiss, click, and clear on exit without freezing Hodoku or the overlay.",
+  "tasks": [
+    "HODO-025"
+  ],
+  "runs": [
+    {
+      "id": "04c3c2ab-f0b4-4aa3-aa84-a43ca8442d3f",
+      "result": "partial",
+      "evidence": "Upgraded @fuzen/ui, tauri-plugin-fuzen-title-bar, and tauri-plugin-fuzen-notifications to v0.6.0 (#484fde32) at v0.1.16. Passed fmt, clippy (-D warnings), cargo test (72 core + 1 CLI + 2 desktop), npm run check (21/21 Vitest), and npm run build. Live Windows overlay freeze check left for Fuzen.",
+      "author": "Gemini",
+      "author_type": "agent",
+      "ran_at": "2026-12-25T23:23:24Z"
+    }
+  ],
+  "created_at": "2026-12-25T23:23:23Z",
+  "updated_at": "2026-12-25T23:23:24Z"
+}
