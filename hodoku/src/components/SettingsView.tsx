@@ -327,22 +327,6 @@ export function SettingsView({
       <section className="rounded-[12px] border border-line bg-surface p-4 flex flex-col gap-3">
         <h2 className="text-sm font-semibold text-fg">{strings.settings.aboutSection}</h2>
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-sm text-fg tabular-nums">
-            <span className="text-fg-secondary">{strings.settings.versionLabel}</span>
-            <span className="font-medium">v{appInfo.version}</span>
-            {appInfo.portable && (
-              <span className="rounded-[4px] bg-control border border-line px-1.5 py-0.5 text-[11px] font-medium text-fg-secondary">
-                {strings.settings.portableBadge}
-              </span>
-            )}
-          </div>
-          <Button variant="secondary" size="sm" onClick={onOpenDataFolder}>
-            <FolderOpen className="size-3.5" />
-            {strings.settings.openDataFolder}
-          </Button>
-        </div>
-
         <WhatsNewAboutCard
           appName={strings.appName}
           version={appInfo.version}
@@ -362,6 +346,7 @@ export function SettingsView({
               otherDataFolder: appInfo.otherDataFolder,
             }}
             error={dataMoveError}
+            onOpenFolder={onOpenDataFolder}
             onMoveData={onMoveData}
           />
         )}
