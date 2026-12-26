@@ -300,11 +300,17 @@ export function ArchiveBrowser({
   const folderSeqRef = useRef(0);
   const historyIndexRef = useRef(-1);
   const lastTargetSeqRef = useRef<number | null>(null);
+  const targetRef = useRef<BrowseTarget | null>(target);
+  const hasNavigatedRef = useRef(false);
+  const placesLoadedRef = useRef(false);
   const selectAllRef = useRef<HTMLInputElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const centerPaneRef = useRef<HTMLDivElement | null>(null);
   const [paneWidth, setPaneWidth] = useState<number | null>(null);
-  const initializedRef = useRef(false);
+
+  useEffect(() => {
+    targetRef.current = target;
+  }, [target]);
 
   useEffect(() => {
     const el = centerPaneRef.current;
@@ -350,6 +356,7 @@ export function ArchiveBrowser({
 
   const loadFolder = useCallback(
     async (folderPath: string, recordHistory = true) => {
+      hasNavigatedRef.current = true;
       const seq = (folderSeqRef.current += 1);
       setFolderLoading(true);
       setFolderError(null);
@@ -392,6 +399,7 @@ export function ArchiveBrowser({
       recordHistory = true,
       initialInnerDir = "",
     ) => {
+      hasNavigatedRef.current = true;
       const seq = (requestSeqRef.current += 1);
       if (isUnlock) {
         setUnlocking(true);
@@ -452,26 +460,32 @@ export function ArchiveBrowser({
 
   // Load places once on mount and auto-open last folder / first Quick Access place if no target.
   useEffect(() => {
-    if (initializedRef.current) return;
-    initializedRef.current = true;
+    if (placesLoadedRef.current) return;
+    let active = true;
     const timer = window.setTimeout(() => {
       void onListPlaces().then((loaded) => {
+        if (!active) return;
+        placesLoadedRef.current = true;
         setPlaces(loaded);
-        if (!target && loaded.length > 0) {
+        if (!targetRef.current && !hasNavigatedRef.current && loaded.length > 0) {
           const saved = loadPrefs().lastFolder;
           const initial = saved ?? loaded[0].path;
           void loadFolder(initial, true);
         }
       });
     }, 0);
-    return () => window.clearTimeout(timer);
-  }, [loadFolder, onListPlaces, target]);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [loadFolder, onListPlaces]);
 
   useEffect(() => {
     if (!target) return;
     if (lastTargetSeqRef.current === target.seq) return;
-    lastTargetSeqRef.current = target.seq;
     const timer = window.setTimeout(() => {
+      if (lastTargetSeqRef.current === target.seq) return;
+      lastTargetSeqRef.current = target.seq;
       void loadArchive(target.path);
     }, 0);
     return () => window.clearTimeout(timer);

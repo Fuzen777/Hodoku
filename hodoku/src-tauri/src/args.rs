@@ -95,6 +95,10 @@ where
                     output = Some(PathBuf::from(val));
                 }
             }
+            "--move-data" => {
+                let _ = iter.next();
+                let _ = iter.next();
+            }
             _ => {
                 if let Some(val) = arg.strip_prefix("--place=") {
                     place = parse_place(val);
@@ -194,5 +198,25 @@ mod tests {
         assert_eq!(buffer.mark_ready_and_drain(), vec![first, second]);
         assert!(buffer.mark_ready_and_drain().is_empty());
         assert_eq!(buffer.push_or_dispatch(third.clone()), Some(third));
+    }
+
+    #[test]
+    fn skips_deelevate_and_move_data_flags() {
+        assert_eq!(
+            parse_args(["--no-deelevate", r"D:\Archives\Album.zip"]),
+            LaunchIntent::Stage {
+                paths: vec![PathBuf::from(r"D:\Archives\Album.zip")]
+            }
+        );
+        assert_eq!(
+            parse_args(["--move-data", "local", "12345"]),
+            LaunchIntent::Manual
+        );
+        assert_eq!(
+            parse_args(["--move-data", "appdata", "12345", r"D:\Archives\Album.zip"]),
+            LaunchIntent::Stage {
+                paths: vec![PathBuf::from(r"D:\Archives\Album.zip")]
+            }
+        );
     }
 }

@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "id": "HODO-042",
+  "aliases": [],
+  "title": "Fix Cold-Launch Double-Click Not Opening Archive",
+  "description": "",
+  "type": "bug",
+  "status": "review",
+  "priority": 5,
+  "labels": [
+    "agent-ready"
+  ],
+  "order": 35000.0,
+  "parent": null,
+  "blocked_by": [],
+  "related": [
+    "HODO-044"
+  ],
+  "comments": [
+    {
+      "id": "5fc2c66c-b16d-4f8f-a40f-3a4b9ebecaf2",
+      "author": "Gemini",
+      "author_type": "agent",
+      "body": "## Design Decisions (2026-12-26)\n\n1. **Honor configured open action reliably on cold & warm launch**: Opening an archive while Hodoku is closed must follow the user's configured **When Opening an Archive** setting from `@HODO-044` (defaulting to **Open in Browse** for a single archive, or **Stage in Extract** / **Extract Immediately** when configured).\n2. **Fix both identified cold-launch races**:\n   - **Backend + `App.tsx` pending-browse handoff**: Do not lose `pending_browse` when startup effects re-run or race (keep `pending_browse` readable until explicitly cleared/acknowledged on open, and remove unstable dependencies like `reportUnsupported`/`toast` from the startup `useEffect` in `App.tsx` by using a ref).\n   - **`ArchiveBrowser.tsx` mount race**: Guard `onListPlaces().then(...)` with a live `targetRef` (and mode check) so slow Windows drive enumeration never calls `loadFolder(lastFolder)` after a cold-launch `target` has already started opening.\n   - **CLI arg hygiene (`args.rs`)**: Skip `--move-data <target> <pid>` arguments (and any unknown flags with values) cleanly so restart flags never masquerade as archive paths, while accepting paths reliably regardless of quoting/de-elevation (`--no-deelevate`).\n\n**Current state**: `App.tsx` calls destructive `api.takePendingBrowse()` inside a `useEffect` depending on `[openInBrowser, reportUnsupported]`; `ArchiveBrowser.tsx` runs `onListPlaces().then(...)` capturing stale `target === null` and overwrites the opened archive with `lastFolder`.\n\n**Assumed, not discussed**: Add unit tests in `args.rs` (including `--no-deelevate` + archive path) and Vitest regression tests verifying a cold-launch `target` is never wiped out when `onListPlaces()` resolves later.\n\n**Effort (`s`)**: Cold-launch handoff hardening across `lib.rs`, `args.rs`, `App.tsx`, and `ArchiveBrowser.tsx` plus Rust + Vitest regression tests.",
+      "created_at": "2026-12-26T14:12:10Z",
+      "updated_at": "2026-12-26T14:12:10Z"
+    },
+    {
+      "id": "0372f616-89e4-491f-9a29-8dcae90a094c",
+      "author": "Gemini",
+      "author_type": "agent",
+      "body": "## Implementation Summary (2026-12-26)\n\n- **Changes**:\n  - Made `take_pending_browse` non-destructive (`.clone()`) in `hodoku/src-tauri/src/lib.rs`, acknowledging/clearing `pending_browse` when `browse_archive` actually begins (and clearing stale values on `Manual`, `Stage`, `Extract`, and multi-archive launches).\n  - Updated `args.rs` to skip `--move-data <target> <pid>` cleanly alongside `--no-deelevate`.\n  - Stabilized the startup `useEffect` in `App.tsx` using `reportUnsupportedRef` so `ToastProvider` updates never tear down and re-run initialization.\n  - Guarded `ArchiveBrowser.tsx`'s `onListPlaces().then(...)` with `targetRef` + `hasNavigatedRef` and survived StrictMode mount/unmount cycles so slow drive enumeration never overwrites a cold-launched archive.\n  - Added Rust unit test `skips_deelevate_and_move_data_flags` and Vitest regression tests for both the slow-places race and React StrictMode cold launches. Bumped patch version `0.1.26` → `0.1.27`.\n- **Verification**: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (87 core + 3 desktop + 1 CLI), `npm run check` (tsc + eslint + 36 vitest), and `npm run build` all passed. Manual check linked in Review.\n- **Decided autonomously**: Also moved `lastTargetSeqRef.current = target.seq` inside the `setTimeout(..., 0)` callback in `ArchiveBrowser.tsx` because StrictMode cleanup could otherwise cancel the scheduled `loadArchive` while leaving `lastTargetSeqRef` marked as handled.",
+      "created_at": "2026-12-26T15:03:36Z",
+      "updated_at": "2026-12-26T15:03:36Z"
+    }
+  ],
+  "effort": "s",
+  "template": "bug",
+  "review_since": "2026-12-26T15:03:36Z",
+  "changelog_entry": "**Cold-Launch Archive Opening** - Fixed race conditions where double-clicking an archive while Hodoku was closed could land on an empty tab instead of opening the archive.",
+  "changelog_icon": "folder-open",
+  "created_at": "2026-12-26T12:58:04Z",
+  "updated_at": "2026-12-26T15:03:36Z",
+  "closed_at": null
+}

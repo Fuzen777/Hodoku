@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "id": "cold-launch-double-click-opens-archive",
+  "title": "Cold-Launch Double-Click Opens Archive",
+  "sections": {
+    "main": [
+      {
+        "header": "Cold Launch from Explorer",
+        "items": [
+          {
+            "id": "m-1",
+            "text": "Ensure Hodoku is completely closed (not running in background), then double-click a .zip file associated with Hodoku (or run Hodoku.exe <archive.zip>).",
+            "expected": "Hodoku launches directly into the configured When Opening an Archive action (by default, opening that archive in the Browse tab without falling back to the empty Extract tab or last browsed folder)."
+          },
+          {
+            "id": "m-2",
+            "text": "With Hodoku already open, double-click a different archive.",
+            "expected": "The existing Hodoku window comes to front and opens the new archive according to the configured action."
+          }
+        ]
+      }
+    ],
+    "sub": []
+  },
+  "steps": "",
+  "expected": "",
+  "tasks": [
+    "HODO-042"
+  ],
+  "runs": [
+    {
+      "id": "39b49171-02ba-42fc-90fa-9e314cc5da79",
+      "result": "passed",
+      "evidence": "args.rs unit tests (--no-deelevate, --move-data), ArchiveBrowser.test.tsx cold-launch slow-places race and StrictMode regression tests, cargo test (87 core + 3 desktop + 1 CLI), clippy (-D warnings), npm run check (36 vitest), and npm run build all passed.",
+      "author": "Gemini",
+      "author_type": "agent",
+      "ran_at": "2026-12-26T15:03:35Z"
+    }
+  ],
+  "created_at": "2026-12-26T15:03:35Z",
+  "updated_at": "2026-12-26T15:03:35Z"
+}

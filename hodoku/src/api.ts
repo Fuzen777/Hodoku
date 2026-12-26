@@ -25,7 +25,7 @@ export function isTauri(): boolean {
 }
 
 const DEFAULT_APP_INFO: AppInfo = {
-  version: "0.1.26",
+  version: "0.1.27",
   portable: false,
   installStatus: "other",
   dataLocation: "appdata",

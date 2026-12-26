@@ -161,6 +161,10 @@ function HodokuApp() {
     },
     [toast],
   );
+  const reportUnsupportedRef = useRef(reportUnsupported);
+  useEffect(() => {
+    reportUnsupportedRef.current = reportUnsupported;
+  }, [reportUnsupported]);
 
   useEffect(() => {
     const detach = attachTooltipHost();
@@ -277,7 +281,7 @@ function HodokuApp() {
         if (paths.length === 0) return;
         void api.markInteracted();
         void api.inspectDroppedPaths(paths).then((info) => {
-          reportUnsupported(info.unsupported.length);
+          reportUnsupportedRef.current(info.unsupported.length);
           if (info.archivePaths.length === 1 && stagedCountRef.current === 0) {
             openInBrowser(info.archivePaths[0]);
             return;
@@ -299,7 +303,7 @@ function HodokuApp() {
       unlistenOpened();
       void unlistenDrop.then((fn) => fn());
     };
-  }, [openInBrowser, reportUnsupported]);
+  }, [openInBrowser]);
 
   const handleSaveSettings = async (next: Settings) => {
     const previous = settings;
@@ -703,7 +707,7 @@ function HodokuApp() {
         appName={strings.appName}
         appIcon={<img src="/favicon.svg" alt="" className="size-10 rounded-[8px]" />}
         repoUrl="https://github.com/Fuzen777/Hodoku"
-        currentVersion={appInfo?.version ?? "0.1.26"}
+        currentVersion={appInfo?.version ?? "0.1.27"}
         releases={[]}
         onOpenExternal={(url) => void openUrl(url)}
         onClose={() => setWhatsNewOpen(false)}
@@ -716,7 +720,7 @@ function HodokuApp() {
           appName={strings.appName}
           appIcon={<img src="/favicon.svg" alt="" className="size-10 rounded-[8px]" />}
           repoUrl="https://github.com/Fuzen777/Hodoku"
-          currentVersion={appInfo?.version ?? "0.1.26"}
+          currentVersion={appInfo?.version ?? "0.1.27"}
           releases={updater.offerReleases}
           offer={updater.offerState}
           onInstallUpdate={() => {

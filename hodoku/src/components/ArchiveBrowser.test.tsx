@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ContextMenuProvider } from "@fuzen/ui/react";
 import { describe, expect, it, vi } from "vitest";
@@ -439,5 +440,79 @@ describe("ArchiveBrowser", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("does not overwrite a cold-launched archive when slow onListPlaces resolves later", async () => {
+    let resolvePlaces!: (places: FsPlace[]) => void;
+    const pendingPlaces = new Promise<FsPlace[]>((resolve) => {
+      resolvePlaces = resolve;
+    });
+    const onListDirectory = vi.fn(async () => ({
+      path: "C:\\Users\\Demo\\Downloads",
+      parent: "C:\\Users\\Demo",
+      entries: [],
+    }));
+    const props = {
+      defaultPlace: "smart" as const,
+      defaultDelete: false,
+      onBrowseArchive: vi.fn(async () => SAMPLE_ARCHIVE),
+      onOpenEntry: async (): Promise<OpenEntryResponse> => ({
+        kind: "opened",
+        path: "",
+        unlocked: true,
+      }),
+      onExtractSelected: async () => 1,
+      onExtractAll: vi.fn(async () => {}),
+      onPickArchive: async () => null,
+      onPickFolder: async () => null,
+      onChooseAnother: vi.fn(),
+      onErrorToast: vi.fn(),
+      onListPlaces: () => pendingPlaces,
+      onListDirectory,
+    };
+
+    const { rerender } = renderWithMenu(<ArchiveBrowser {...props} target={null} />);
+    rerender(
+      <ContextMenuProvider>
+        <ArchiveBrowser {...props} target={{ path: "D:\\Archives\\Album.zip", seq: 1 }} />
+      </ContextMenuProvider>,
+    );
+
+    await screen.findByText("cover.png");
+    await act(async () => {
+      resolvePlaces([
+        { label: "Downloads", path: "C:\\Users\\Demo\\Downloads", kind: "quickAccess" },
+      ]);
+      await pendingPlaces;
+    });
+
+    expect(onListDirectory).not.toHaveBeenCalled();
+    expect(screen.getByText("cover.png")).toBeInTheDocument();
+  });
+
+  it("opens a cold-launched archive reliably under React StrictMode", async () => {
+    const onBrowseArchive = vi.fn(async () => SAMPLE_ARCHIVE);
+    render(
+      <StrictMode>
+        <ContextMenuProvider>
+          <ArchiveBrowser
+            target={{ path: "D:\\Archives\\Album.zip", seq: 1 }}
+            defaultPlace="smart"
+            defaultDelete={false}
+            onBrowseArchive={onBrowseArchive}
+            onOpenEntry={async () => ({ kind: "opened", path: "", unlocked: true })}
+            onExtractSelected={async () => 1}
+            onExtractAll={vi.fn(async () => {})}
+            onPickArchive={async () => null}
+            onPickFolder={async () => null}
+            onChooseAnother={vi.fn()}
+            onErrorToast={vi.fn()}
+          />
+        </ContextMenuProvider>
+      </StrictMode>,
+    );
+
+    await screen.findByText("cover.png");
+    expect(onBrowseArchive).toHaveBeenCalledWith("D:\\Archives\\Album.zip", undefined, undefined);
   });
 });

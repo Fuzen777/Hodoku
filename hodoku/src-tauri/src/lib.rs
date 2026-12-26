@@ -564,6 +564,10 @@ fn handle_intent(app: &AppHandle, state: &Arc<AppState>, intent: LaunchIntent) {
         }
         LaunchIntent::RemoveHandlers => {}
         LaunchIntent::Manual => {
+            *state
+                .pending_browse
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             {
                 let mut vis = state
                     .visibility
@@ -580,6 +584,10 @@ fn handle_intent(app: &AppHandle, state: &Arc<AppState>, intent: LaunchIntent) {
         }
         LaunchIntent::Stage { paths } => match settings.open_action {
             OpenAction::Extract => {
+                *state
+                    .pending_browse
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                 {
                     let mut vis = state
                         .visibility
@@ -596,6 +604,10 @@ fn handle_intent(app: &AppHandle, state: &Arc<AppState>, intent: LaunchIntent) {
                 let _ = app.emit(NAV_EVENT_NAME, "extract");
             }
             OpenAction::Stage => {
+                *state
+                    .pending_browse
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                 {
                     let mut vis = state
                         .visibility
@@ -641,6 +653,10 @@ fn handle_intent(app: &AppHandle, state: &Arc<AppState>, intent: LaunchIntent) {
                     }
                     let _ = app.emit(BROWSE_EVENT_NAME, first_path_str);
                 } else {
+                    *state
+                        .pending_browse
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                     state.queue.stage_paths(&paths);
                     reveal_main_window(app, state);
                     if let Some(window) = app.get_webview_window("main") {
@@ -1034,7 +1050,7 @@ fn take_pending_browse(state: State<'_, Arc<AppState>>) -> Option<String> {
         .pending_browse
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .take()
+        .clone()
 }
 
 #[tauri::command]
@@ -1077,10 +1093,27 @@ async fn browse_archive(
             vis.policy.pin_visible();
         }
         let target_path = PathBuf::from(&path);
-        let set = ArchiveSet::from_path(&target_path)
-            .ok_or_else(|| "This file isn't a supported archive.".to_owned())?;
-        let key = normalize_session_key(&primary_path_of(&set).display().to_string());
         let raw_key = normalize_session_key(&path);
+        let maybe_set = ArchiveSet::from_path(&target_path);
+        let maybe_key = maybe_set
+            .as_ref()
+            .map(|set| normalize_session_key(&primary_path_of(set).display().to_string()));
+        // Acknowledge matching pending_browse as soon as the frontend actually starts opening it,
+        // so StrictMode remounts don't lose it before invocation and errors don't loop forever.
+        {
+            let mut pending = app_state
+                .pending_browse
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if pending.as_deref().is_some_and(|p| {
+                let norm = normalize_session_key(p);
+                norm == raw_key || maybe_key.as_deref() == Some(norm.as_str())
+            }) {
+                *pending = None;
+            }
+        }
+        let set = maybe_set.ok_or_else(|| "This file isn't a supported archive.".to_owned())?;
+        let key = maybe_key.unwrap_or_else(|| raw_key.clone());
 
         let explicit_password = password.filter(|pw| !pw.is_empty());
         let mut candidates = Vec::new();
@@ -1115,20 +1148,6 @@ async fn browse_archive(
         let cancel = CancelToken::new();
         let outcome = browse::inspect_archive(&set, &candidates, &tar_cache_dir, None, &cancel)
             .map_err(|problem| problem.to_string())?;
-
-        // Clear matching pending_browse once we actually inspect it.
-        {
-            let mut pending = app_state
-                .pending_browse
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if pending.as_deref().is_some_and(|p| {
-                let norm = normalize_session_key(p);
-                norm == key || norm == raw_key
-            }) {
-                *pending = None;
-            }
-        }
 
         match outcome {
             InspectOutcome::Opened {
