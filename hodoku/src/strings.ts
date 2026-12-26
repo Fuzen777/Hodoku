@@ -61,6 +61,11 @@ export const strings = {
     lockedWrong: "That password didn't unlock this archive. Try another.",
     openFilePasswordTitle: (name: string) => `Password Required for ${name}`,
     openFilePasswordWrong: "That password didn't open this file. Try another.",
+    missingPartBannerTitle: "Incomplete Split Archive",
+    missingPartBannerBody: (part: string) =>
+      `Missing part ${part}. You can browse and open or extract files stored in available parts, but Extract All is disabled until all parts are present.`,
+    extractAllDisabledMissingPart: (part: string) =>
+      `Unavailable while ${part} is missing.`,
     extractAll: "Extract All",
     extractSelectedHere: "Extract Selected Here",
     extractSelectedTo: "Extract Selected…",

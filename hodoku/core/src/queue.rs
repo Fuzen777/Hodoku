@@ -237,6 +237,7 @@ pub struct SelectionSpec {
     pub expected_bytes: u64,
     pub expected_files: u64,
     pub cached_inner_tar: Option<PathBuf>,
+    pub allow_partial: bool,
 }
 
 struct RunJobArgs {
@@ -1770,6 +1771,7 @@ impl ExtractionQueue {
                 pause,
                 seven_zip_path: self.seven_zip_path.as_deref(),
                 allow_parallel_zip,
+                allow_partial: sel.allow_partial,
                 work_ledger: work_ledger.as_deref(),
             };
             unpack::unpack_selected(&selective, &mut on_progress, &mut on_conflict)
@@ -2233,6 +2235,7 @@ mod tests {
                 expected_bytes: 6,
                 expected_files: 1,
                 cached_inner_tar: None,
+                allow_partial: false,
             },
             1,
             out_dir.clone(),

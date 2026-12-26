@@ -240,6 +240,7 @@ struct BrowseSession {
     has_encrypted: bool,
     verified_password: Option<String>,
     cached_inner_tar: Option<PathBuf>,
+    missing_part: Option<String>,
 }
 
 struct AppState {
@@ -1182,6 +1183,7 @@ async fn browse_archive(
                     has_encrypted: info.has_encrypted,
                     verified_password: used_password,
                     cached_inner_tar,
+                    missing_part: info.missing_part.clone(),
                 };
                 app_state
                     .browse_sessions
@@ -1350,7 +1352,7 @@ fn extract_archive_entries(
     target_folder: String,
 ) -> Result<JobId, String> {
     let key = normalize_session_key(&archive_path);
-    let (set, expanded, verified_password, cached_inner_tar) = {
+    let (set, expanded, verified_password, cached_inner_tar, allow_partial) = {
         let sessions = state
             .browse_sessions
             .lock()
@@ -1367,6 +1369,7 @@ fn extract_archive_entries(
             expanded,
             session.verified_password.clone(),
             session.cached_inner_tar.clone(),
+            session.missing_part.is_some(),
         )
     };
     let strip = strip_prefix.filter(|s| !s.trim().is_empty());
@@ -1380,6 +1383,7 @@ fn extract_archive_entries(
             expected_bytes: expanded.total_bytes,
             expected_files: expanded.file_count,
             cached_inner_tar,
+            allow_partial,
         },
         selected_paths.len(),
         dest,

@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   AlertCircle,
+  AlertTriangle,
   Archive,
   ArrowLeft,
   ArrowRight,
@@ -536,6 +537,7 @@ export function ArchiveBrowser({
   }, [target, loadArchive]);
 
   const isNested = parentFrames.length > 0;
+  const missingPart = mode === "archive" && archive ? (archive.missingPart ?? null) : null;
   const effectiveArchiveFolder = isNested
     ? parentFrames[0].folder
     : (archive?.folder ?? locked?.folder ?? "");
@@ -1450,7 +1452,7 @@ export function ArchiveBrowser({
     return (
       <div className="flex flex-1 min-h-0 flex-col">
         {/* Inline Extract All drawer when toggled inside an archive */}
-        {mode === "archive" && archive && extractDrawerOpen && (
+        {mode === "archive" && archive && !missingPart && extractDrawerOpen && (
           <div className="border-b border-line bg-surface px-4 py-3 flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-col gap-1">
@@ -1536,6 +1538,24 @@ export function ArchiveBrowser({
               >
                 {!isNested && deleteAfter ? strings.staged.extractAndDelete : strings.staged.extract}
               </Button>
+            </div>
+          </div>
+        )}
+
+        {/* Non-blocking warning banner for incomplete split archives */}
+        {mode === "archive" && archive && missingPart && (
+          <div
+            role="status"
+            className="mx-3 mt-3 mb-1 flex items-start gap-2.5 rounded-[10px] border border-warning-border bg-warning-fill px-3.5 py-2.5 text-xs"
+          >
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
+            <div className="min-w-0">
+              <p className="font-semibold text-warning">
+                {strings.browse.missingPartBannerTitle}
+              </p>
+              <p className="mt-0.5 text-fg-secondary break-words">
+                {strings.browse.missingPartBannerBody(missingPart)}
+              </p>
             </div>
           </div>
         )}
@@ -1987,17 +2007,27 @@ export function ArchiveBrowser({
         </button>
 
         {mode === "archive" && archive && (
-          <Button
-            variant={!hasSelection && !extractDrawerOpen ? "primary" : "secondary"}
-            size="sm"
-            aria-pressed={extractDrawerOpen}
-            className={
-              extractDrawerOpen ? "!bg-active-fill !text-fg !border-progress-fill h-7" : "h-7"
+          <span
+            className="inline-flex shrink-0"
+            data-tooltip={
+              missingPart ? strings.browse.extractAllDisabledMissingPart(missingPart) : undefined
             }
-            onClick={() => setExtractDrawerOpen((prev) => !prev)}
           >
-            {strings.browse.extractAll}
-          </Button>
+            <Button
+              variant={!hasSelection && !extractDrawerOpen && !missingPart ? "primary" : "secondary"}
+              size="sm"
+              disabled={Boolean(missingPart)}
+              aria-pressed={!missingPart && extractDrawerOpen}
+              className={
+                !missingPart && extractDrawerOpen
+                  ? "!bg-active-fill !text-fg !border-progress-fill h-7"
+                  : "h-7"
+              }
+              onClick={() => setExtractDrawerOpen((prev) => !prev)}
+            >
+              {strings.browse.extractAll}
+            </Button>
+          </span>
         )}
       </div>
 

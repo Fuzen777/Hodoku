@@ -653,4 +653,57 @@ describe("ArchiveBrowser", () => {
     expect(within(breadcrumb).getByText("ClutterAndNested.zip")).toBeInTheDocument();
     expect(within(breadcrumb).getByText("sub")).toBeInTheDocument();
   });
+
+  it("shows warning banner and disables Extract All for incomplete split archives while allowing Open and Extract Selected", async () => {
+    const partialArchive: BrowseArchiveResponse = {
+      ...SAMPLE_ARCHIVE,
+      archivePath: "D:\\Split\\missing.part1.rar",
+      name: "missing.part1.rar",
+      stem: "missing",
+      format: "RAR",
+      folder: "D:\\Split",
+      missingPart: "missing.part2.rar",
+    };
+    const onErrorToast = vi.fn();
+    const onExtractSelected = vi.fn(async () => 9);
+    const onOpenEntry = vi.fn(async (): Promise<OpenEntryResponse> => {
+      throw new Error("its part missing.part2.rar is missing");
+    });
+
+    renderWithMenu(
+      <ArchiveBrowser
+        target={{ path: "D:\\Split\\missing.part1.rar", seq: 1 }}
+        defaultPlace="smart"
+        defaultDelete={false}
+        onBrowseArchive={async () => partialArchive}
+        onOpenEntry={onOpenEntry}
+        onExtractSelected={onExtractSelected}
+        onExtractAll={vi.fn(async () => {})}
+        onPickArchive={async () => null}
+        onPickFolder={async () => null}
+        onChooseAnother={vi.fn()}
+        onErrorToast={onErrorToast}
+      />,
+    );
+
+    await screen.findByText("Incomplete Split Archive");
+    expect(screen.getByText(/Missing part missing\.part2\.rar/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Extract All" })).toBeDisabled();
+
+    fireEvent.doubleClick(screen.getByText("cover.png"));
+    await waitFor(() => {
+      expect(onErrorToast).toHaveBeenCalledWith("its part missing.part2.rar is missing");
+    });
+
+    fireEvent.click(screen.getByLabelText("Select cover.png"));
+    fireEvent.click(screen.getByRole("button", { name: "Extract Selected Here" }));
+    await waitFor(() => {
+      expect(onExtractSelected).toHaveBeenCalledWith(
+        "D:\\Split\\missing.part1.rar",
+        ["cover.png"],
+        null,
+        "D:\\Split",
+      );
+    });
+  });
 });

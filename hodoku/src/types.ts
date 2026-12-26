@@ -249,6 +249,7 @@ export interface BrowseArchiveInfo {
   totalFiles: number;
   totalBytes: number;
   entries: ArchiveEntry[];
+  missingPart?: string;
 }
 
 export type BrowseArchiveResponse =

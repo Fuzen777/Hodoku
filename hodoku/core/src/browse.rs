@@ -352,6 +352,8 @@ pub struct BrowseArchiveInfo {
     pub total_files: u64,
     pub total_bytes: u64,
     pub entries: Vec<ArchiveEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing_part: Option<String>,
 }
 
 /// Result of inspecting an archive for browsing.
@@ -467,11 +469,16 @@ pub fn inspect_archive(
     seven_zip_path: Option<&Path>,
     cancel: &CancelToken,
 ) -> Result<InspectOutcome, UnpackProblem> {
-    match set.completeness() {
-        Completeness::Complete => {}
-        Completeness::Missing(part) => return Err(UnpackProblem::MissingPart { part }),
+    let known_missing_part = match set.completeness() {
+        Completeness::Complete => None,
+        Completeness::Missing(part) => {
+            if set.first().is_none() {
+                return Err(UnpackProblem::MissingPart { part });
+            }
+            Some(part)
+        }
         Completeness::Unsupported(detail) => return Err(UnpackProblem::Unsupported { detail }),
-    }
+    };
     let first = set.first().ok_or_else(|| UnpackProblem::MissingPart {
         part: set.part_name(1),
     })?;
@@ -497,65 +504,105 @@ pub fn inspect_archive(
         tried,
     };
 
-    let (raw_entries, has_encrypted, used_password, cached_inner_tar) = match set.format {
-        Format::Zip => {
-            let (entries, has_encrypted) =
-                zips::list_entries_raw(&leading).map_err(unpack::problem)?;
-            (entries, has_encrypted, None, None)
+    let (raw_entries, has_encrypted, used_password, cached_inner_tar, missing_part) = match set
+        .format
+    {
+        Format::Zip => match zips::list_entries_raw(&leading) {
+            Ok((entries, has_encrypted)) => {
+                (entries, has_encrypted, None, None, known_missing_part)
+            }
+            Err(failure) => {
+                if let Some(part) = known_missing_part {
+                    return Err(UnpackProblem::MissingPart { part });
+                }
+                return Err(unpack::problem(failure));
+            }
+        },
+        Format::Rar => match rar::list_entries_partial(first, None) {
+            Ok(partial) => (
+                partial.entries,
+                partial.has_encrypted,
+                None,
+                None,
+                partial.missing_part.or(known_missing_part),
+            ),
+            Err(Failure::NeedsPassword) => {
+                let mut tried = 0_u32;
+                let mut found = None;
+                for pw in passwords {
+                    match rar::list_entries_partial(first, Some(pw)) {
+                        Ok(partial) => {
+                            found = Some((
+                                partial.entries,
+                                partial.has_encrypted,
+                                Some(pw.clone()),
+                                partial.missing_part.or_else(|| known_missing_part.clone()),
+                            ));
+                            break;
+                        }
+                        Err(
+                            Failure::NeedsPassword | Failure::WrongPassword | Failure::Damaged(_),
+                        ) => {
+                            tried += 1;
+                        }
+                        Err(failure) => return Err(unpack::problem(failure)),
+                    }
+                }
+                let Some((entries, has_encrypted, pw, missing)) = found else {
+                    return Ok(locked(tried));
+                };
+                (entries, has_encrypted, pw, None, missing)
+            }
+            Err(failure) => return Err(unpack::problem(failure)),
+        },
+        Format::SevenZip => {
+            match sevenz_cli::list_entries_partial(
+                first,
+                None,
+                seven_zip_path,
+                cancel,
+                known_missing_part.as_deref(),
+            ) {
+                Ok((entries, has_encrypted, missing)) => {
+                    (entries, has_encrypted, None, None, missing)
+                }
+                Err(Failure::NeedsPassword) => {
+                    let mut tried = 0_u32;
+                    let mut found = None;
+                    for pw in passwords {
+                        match sevenz_cli::list_entries_partial(
+                            first,
+                            Some(pw),
+                            seven_zip_path,
+                            cancel,
+                            known_missing_part.as_deref(),
+                        ) {
+                            Ok((entries, has_encrypted, missing)) => {
+                                found = Some((entries, has_encrypted, Some(pw.clone()), missing));
+                                break;
+                            }
+                            Err(
+                                Failure::NeedsPassword
+                                | Failure::WrongPassword
+                                | Failure::Damaged(_),
+                            ) => {
+                                tried += 1;
+                            }
+                            Err(failure) => return Err(unpack::problem(failure)),
+                        }
+                    }
+                    let Some((entries, has_encrypted, pw, missing)) = found else {
+                        return Ok(locked(tried));
+                    };
+                    (entries, has_encrypted, pw, None, missing)
+                }
+                Err(failure) => return Err(unpack::problem(failure)),
+            }
         }
-        Format::Rar => match rar::list_entries(first, None) {
-            Ok((entries, has_encrypted)) => (entries, has_encrypted, None, None),
-            Err(Failure::NeedsPassword) => {
-                let mut tried = 0_u32;
-                let mut found = None;
-                for pw in passwords {
-                    match rar::list_entries(first, Some(pw)) {
-                        Ok((entries, has_encrypted)) => {
-                            found = Some((entries, has_encrypted, Some(pw.clone())));
-                            break;
-                        }
-                        Err(
-                            Failure::NeedsPassword | Failure::WrongPassword | Failure::Damaged(_),
-                        ) => {
-                            tried += 1;
-                        }
-                        Err(failure) => return Err(unpack::problem(failure)),
-                    }
-                }
-                let Some((entries, has_encrypted, pw)) = found else {
-                    return Ok(locked(tried));
-                };
-                (entries, has_encrypted, pw, None)
-            }
-            Err(failure) => return Err(unpack::problem(failure)),
-        },
-        Format::SevenZip => match sevenz_cli::list_entries(first, None, seven_zip_path, cancel) {
-            Ok((entries, has_encrypted)) => (entries, has_encrypted, None, None),
-            Err(Failure::NeedsPassword) => {
-                let mut tried = 0_u32;
-                let mut found = None;
-                for pw in passwords {
-                    match sevenz_cli::list_entries(first, Some(pw), seven_zip_path, cancel) {
-                        Ok((entries, has_encrypted)) => {
-                            found = Some((entries, has_encrypted, Some(pw.clone())));
-                            break;
-                        }
-                        Err(
-                            Failure::NeedsPassword | Failure::WrongPassword | Failure::Damaged(_),
-                        ) => {
-                            tried += 1;
-                        }
-                        Err(failure) => return Err(unpack::problem(failure)),
-                    }
-                }
-                let Some((entries, has_encrypted, pw)) = found else {
-                    return Ok(locked(tried));
-                };
-                (entries, has_encrypted, pw, None)
-            }
-            Err(failure) => return Err(unpack::problem(failure)),
-        },
         Format::TarCompressed => {
+            if let Some(part) = known_missing_part {
+                return Err(UnpackProblem::MissingPart { part });
+            }
             let cache_dir = tar_cache_dir.join(archive_cache_key(set));
             let existing = unpack::find_single_file(&cache_dir);
             let (inner_tar, used_pw) = if let Some(cached) = existing {
@@ -599,7 +646,7 @@ pub fn inspect_archive(
             let (entries, has_encrypted) =
                 sevenz_cli::list_entries(&inner_tar, None, seven_zip_path, cancel)
                     .map_err(unpack::problem)?;
-            (entries, has_encrypted, used_pw, Some(inner_tar))
+            (entries, has_encrypted, used_pw, Some(inner_tar), None)
         }
     };
 
@@ -619,6 +666,7 @@ pub fn inspect_archive(
             total_files,
             total_bytes,
             entries,
+            missing_part,
         },
         used_password,
         cached_inner_tar,
@@ -1053,6 +1101,7 @@ mod tests {
                 pause: &PauseToken::new(),
                 seven_zip_path: None,
                 allow_parallel_zip: true,
+                allow_partial: false,
                 work_ledger: None,
             },
             &mut |_| {},
@@ -1224,6 +1273,7 @@ mod tests {
                 pause: &PauseToken::new(),
                 seven_zip_path: None,
                 allow_parallel_zip: true,
+                allow_partial: false,
                 work_ledger: None,
             },
             &mut |_| {},
@@ -1375,5 +1425,52 @@ mod tests {
             panic!("expected nested archive to open inline");
         };
         assert!(nested_info.entries.iter().any(|e| e.path == "hello.txt"));
+    }
+
+    #[test]
+    fn inspects_incomplete_split_rar_with_missing_part_and_readable_entries() {
+        let dir = TempDir::new().unwrap();
+        let temp_session = ViewTempSession::at(dir.path().join("view-tmp"));
+        let part1 = fixture("missing.part1.rar", dir.path(), "Set.part1.rar");
+        let set = the_set(&part1);
+        let cancel = CancelToken::new();
+
+        let InspectOutcome::Opened { info, .. } =
+            inspect_archive(&set, &[], &temp_session.tar_cache_dir(), None, &cancel).unwrap()
+        else {
+            panic!("expected incomplete split RAR to open partially");
+        };
+        assert_eq!(info.missing_part.as_deref(), Some("Set.part2.rar"));
+        assert!(!info.entries.is_empty());
+
+        let mut saw_ok_or_missing = false;
+        for entry in info.entries.iter().filter(|e| !e.is_dir && !e.is_symlink) {
+            match extract_entry_for_open(
+                &set,
+                entry,
+                &[],
+                &temp_session.files_dir(),
+                None,
+                &Roomy,
+                None,
+                &cancel,
+            ) {
+                Ok(opened) => {
+                    assert_eq!(fs::metadata(&opened.path).unwrap().len(), entry.size);
+                    saw_ok_or_missing = true;
+                }
+                Err(UnpackProblem::MissingPart { part }) => {
+                    assert_eq!(part, "Set.part2.rar");
+                    let dest = temp_session
+                        .files_dir()
+                        .join(archive_cache_key(&set))
+                        .join(files::safe_relative(&entry.path).unwrap());
+                    assert!(!dest.exists());
+                    saw_ok_or_missing = true;
+                }
+                Err(other) => panic!("unexpected error for {}: {other:?}", entry.path),
+            }
+        }
+        assert!(saw_ok_or_missing);
     }
 }

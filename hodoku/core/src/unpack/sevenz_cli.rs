@@ -25,6 +25,23 @@ pub(crate) fn list_entries(
     seven_zip_path: Option<&Path>,
     cancel: &CancelToken,
 ) -> Result<(Vec<ArchiveEntry>, bool), Failure> {
+    let (entries, has_encrypted, missing) =
+        list_entries_partial(archive, password, seven_zip_path, cancel, None)?;
+    if let Some(part) = missing {
+        return Err(Failure::Missing(part));
+    }
+    Ok((entries, has_encrypted))
+}
+
+/// Lists readable archive entries via `7z l -ba -slt -sccUTF-8`, returning collected entries plus
+/// the missing volume name when a split archive is incomplete.
+pub(crate) fn list_entries_partial(
+    archive: &Path,
+    password: Option<&str>,
+    seven_zip_path: Option<&Path>,
+    cancel: &CancelToken,
+    known_missing_part: Option<&str>,
+) -> Result<(Vec<ArchiveEntry>, bool, Option<String>), Failure> {
     let exe = resolve_exe(seven_zip_path)?;
     let command = ProgramCommand::new(exe).args([
         "l",
@@ -38,16 +55,38 @@ pub(crate) fn list_entries(
     let stdout = output.stdout_text();
     let stderr = output.stderr_text();
     let code = output.status.code().unwrap_or(-1);
-    if code != 0 {
-        return Err(classify_7z_output(
-            &stdout,
-            &stderr,
-            code,
-            password.is_some(),
+    if code == 0 {
+        let (entries, has_encrypted) = parse_slt_entries(&stdout);
+        return Ok((
+            entries,
+            has_encrypted,
+            known_missing_part.map(str::to_owned),
         ));
     }
-    let (entries, has_encrypted) = parse_slt_entries(&stdout);
-    Ok((entries, has_encrypted))
+    let classified = classify_7z_output(&stdout, &stderr, code, password.is_some());
+    match &classified {
+        Failure::Missing(part) => {
+            let (entries, has_encrypted) = parse_slt_entries(&stdout);
+            if !entries.is_empty() {
+                let missing = known_missing_part
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| part.clone());
+                return Ok((entries, has_encrypted, Some(missing)));
+            }
+        }
+        Failure::Damaged(_) if known_missing_part.is_some() => {
+            let (entries, has_encrypted) = parse_slt_entries(&stdout);
+            if !entries.is_empty() {
+                return Ok((
+                    entries,
+                    has_encrypted,
+                    known_missing_part.map(str::to_owned),
+                ));
+            }
+        }
+        _ => {}
+    }
+    Err(classified)
 }
 
 /// Computes total unpacked bytes and file count (excluding clutter entries).

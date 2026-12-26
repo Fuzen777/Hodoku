@@ -294,49 +294,42 @@ pub(super) fn list(first: &Path, password: Option<&str>) -> Result<Listing, Fail
     Ok(listing)
 }
 
-pub(crate) fn list_entries(
-    first: &Path,
-    password: Option<&str>,
-) -> Result<(Vec<ArchiveEntry>, bool), Failure> {
-    let _guard = one_at_a_time()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let session = Session::new(password, None);
-    let handle = open(first, native::RAR_OM_LIST, &session)?;
-    let mut entries = Vec::new();
-    let mut has_encrypted = false;
-    let mut index = 0_u32;
-    while let Some(header) = next_header(&handle, &session)? {
-        // SAFETY: `header.filename_w` is a NUL-terminated fixed buffer.
-        let path = unsafe { wide_string(header.filename_w.as_ptr(), header.filename_w.len()) }
-            .replace('\\', "/");
-        let is_dir = is_directory(&header);
-        let is_symlink = header.redir_type != 0;
-        let encrypted = header.flags & native::RHDF_ENCRYPTED != 0;
-        if !is_dir && !is_symlink && encrypted {
-            has_encrypted = true;
-        }
-        let packed_size =
-            (!is_dir).then(|| u64::from(header.pack_size_high) << 32 | u64::from(header.pack_size));
-        let modified_ticks = u64::from(header.mtime_high) << 32 | u64::from(header.mtime_low);
-        let modified_ms = (modified_ticks != 0)
-            .then(|| from_file_time(modified_ticks))
-            .flatten()
-            .and_then(system_time_to_ms);
-        let method = match header.method {
-            0x30 => Some("Store".to_owned()),
-            0x31 => Some("Fastest".to_owned()),
-            0x32 => Some("Fast".to_owned()),
-            0x33 => Some("Normal".to_owned()),
-            0x34 => Some("Good".to_owned()),
-            0x35 => Some("Best".to_owned()),
-            _ => None,
-        };
-        let crc = (!is_dir && header.file_crc != 0).then(|| format!("{:08X}", header.file_crc));
-        entries.push(ArchiveEntry {
+pub(crate) struct PartialRarListing {
+    pub(crate) entries: Vec<ArchiveEntry>,
+    pub(crate) has_encrypted: bool,
+    pub(crate) missing_part: Option<String>,
+}
+
+fn entry_from_header(header: &native::HeaderDataEx, index: u32) -> (ArchiveEntry, bool) {
+    // SAFETY: `header.filename_w` is a NUL-terminated fixed buffer.
+    let path = unsafe { wide_string(header.filename_w.as_ptr(), header.filename_w.len()) }
+        .replace('\\', "/");
+    let is_dir = is_directory(header);
+    let is_symlink = header.redir_type != 0;
+    let encrypted = header.flags & native::RHDF_ENCRYPTED != 0;
+    let entry_has_encrypted = !is_dir && !is_symlink && encrypted;
+    let packed_size =
+        (!is_dir).then(|| u64::from(header.pack_size_high) << 32 | u64::from(header.pack_size));
+    let modified_ticks = u64::from(header.mtime_high) << 32 | u64::from(header.mtime_low);
+    let modified_ms = (modified_ticks != 0)
+        .then(|| from_file_time(modified_ticks))
+        .flatten()
+        .and_then(system_time_to_ms);
+    let method = match header.method {
+        0x30 => Some("Store".to_owned()),
+        0x31 => Some("Fastest".to_owned()),
+        0x32 => Some("Fast".to_owned()),
+        0x33 => Some("Normal".to_owned()),
+        0x34 => Some("Good".to_owned()),
+        0x35 => Some("Best".to_owned()),
+        _ => None,
+    };
+    let crc = (!is_dir && header.file_crc != 0).then(|| format!("{:08X}", header.file_crc));
+    (
+        ArchiveEntry {
             index,
             path,
-            size: size_of(&header),
+            size: size_of(header),
             is_dir,
             is_symlink,
             encrypted,
@@ -344,13 +337,74 @@ pub(crate) fn list_entries(
             modified_ms,
             method,
             crc,
-        });
-        process(&handle, &session, native::RAR_SKIP)?;
+        },
+        entry_has_encrypted,
+    )
+}
+
+/// Lists readable entries from available RAR volumes. If a subsequent volume is missing after at
+/// least one entry was read, returns the collected entries together with `missing_part`.
+pub(crate) fn list_entries_partial(
+    first: &Path,
+    password: Option<&str>,
+) -> Result<PartialRarListing, Failure> {
+    let _guard = one_at_a_time()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let session = Session::new(password, None);
+    let handle = open(first, native::RAR_OM_LIST, &session)?;
+    let mut entries = Vec::new();
+    let mut has_encrypted = false;
+    let mut missing_part = None;
+    let mut index = 0_u32;
+    loop {
+        let header = match next_header(&handle, &session) {
+            Ok(Some(header)) => header,
+            Ok(None) => break,
+            Err(Failure::Missing(part)) => {
+                missing_part = Some(part);
+                break;
+            }
+            Err(failure) => return Err(failure),
+        };
+        let (entry, encrypted) = entry_from_header(&header, index);
+        if encrypted {
+            has_encrypted = true;
+        }
+        entries.push(entry);
+        match process(&handle, &session, native::RAR_SKIP) {
+            Ok(()) => {}
+            Err(Failure::Missing(part)) => {
+                missing_part = Some(part);
+                break;
+            }
+            Err(failure) => return Err(failure),
+        }
         index = index
             .checked_add(1)
             .ok_or_else(|| Failure::Unsupported("too many archive entries".to_owned()))?;
     }
-    Ok((entries, has_encrypted))
+    if let Some(part) = missing_part.as_ref()
+        && entries.is_empty()
+    {
+        return Err(Failure::Missing(part.clone()));
+    }
+    Ok(PartialRarListing {
+        entries,
+        has_encrypted,
+        missing_part,
+    })
+}
+
+pub(crate) fn list_entries(
+    first: &Path,
+    password: Option<&str>,
+) -> Result<(Vec<ArchiveEntry>, bool), Failure> {
+    let partial = list_entries_partial(first, password)?;
+    if let Some(part) = partial.missing_part {
+        return Err(Failure::Missing(part));
+    }
+    Ok((partial.entries, partial.has_encrypted))
 }
 
 pub(super) fn unpack_selected(

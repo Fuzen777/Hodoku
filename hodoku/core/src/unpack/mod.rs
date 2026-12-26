@@ -220,11 +220,11 @@ pub struct SelectiveRequest<'a> {
     pub seven_zip_path: Option<&'a Path>,
     /// Allows multi-threaded extraction for large ZIP entries (`true` on SSD/default, `false` on HDD).
     pub allow_parallel_zip: bool,
+    /// Allows best-effort extraction of selected entries from an incomplete split archive.
+    pub allow_partial: bool,
     /// Optional active work-folder ledger for crash/forced-exit startup sweeps.
     pub work_ledger: Option<&'a WorkLedger>,
 }
-
-/// Completed extraction summary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unpacked {
     /// Final root path placed (single item, created archive folder, or destination folder).
@@ -480,6 +480,7 @@ pub fn unpack_selected(
 ) -> Result<Unpacked, UnpackError> {
     match request.set.completeness() {
         Completeness::Complete => {}
+        Completeness::Missing(_) if request.allow_partial && request.set.first().is_some() => {}
         Completeness::Missing(part) => {
             return Err(UnpackError::Problem(UnpackProblem::MissingPart { part }));
         }
