@@ -634,6 +634,12 @@ fn handle_intent(app: &AppHandle, state: &Arc<AppState>, intent: LaunchIntent) {
     }
 }
 
+fn real_local_app_data_dir(app_identifier: &str) -> PathBuf {
+    fuzen_launch::meta::local_app_data_dir()
+        .map(|base| base.join(app_identifier))
+        .unwrap_or_else(|_| PathBuf::from(app_identifier))
+}
+
 #[tauri::command]
 fn app_info(
     app: AppHandle,
@@ -644,10 +650,9 @@ fn app_info(
         .ok()
         .and_then(|exe| exe.parent().map(Path::to_path_buf))
         .unwrap_or_else(|| state.data_folder.clone());
-    let default_app_data = app
-        .path()
-        .app_local_data_dir()
-        .unwrap_or_else(|_| state.data_folder.clone());
+    // Do not call `app.path().app_local_data_dir()` here because portable mode sets
+    // `app_directories_override`, which redirects it back to `<exe_dir>\data`.
+    let default_app_data = real_local_app_data_dir(&app.config().identifier);
     let resolved = data_folder::resolve_data_location(&exe_dir, &default_app_data, &[]);
     let is_local = data_folder::portable_folder().is_some()
         || resolved.data_location == DataLocationKind::Local;
@@ -1381,10 +1386,7 @@ pub fn run() {
         && let Ok(exe) = std::env::current_exe()
         && let Some(app_root) = exe.parent()
     {
-        let app_data_dir = fuzen_launch::meta::local_app_data_dir()
-            .ok()
-            .map(|d| d.join("Hodoku"))
-            .unwrap_or_else(|| app_root.join(data_folder::PORTABLE_DATA_FOLDER));
+        let app_data_dir = real_local_app_data_dir("io.github.fuzen777.hodoku");
         let _ = move_data_for_restart(
             app_root,
             &app_data_dir,
