@@ -159,7 +159,7 @@ pub fn run_streaming(
                     suspended = false;
                 }
                 process.end_tree();
-                continue;
+                break;
             }
 
             let want_pause = pause.is_paused();

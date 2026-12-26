@@ -326,6 +326,7 @@ fn run_extract(opts: ExtractOptions, cancel: &CancelToken) -> ExitCode {
             pause: &pause,
             seven_zip_path: None,
             allow_parallel_zip,
+            work_ledger: None,
         };
 
         let last_percent = std::cell::Cell::new(None);

@@ -5,6 +5,8 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
@@ -16,6 +18,7 @@ use crate::unpack::{
     self, ArchiveEntry, ArchiveSet, Completeness, Failure, Format, Listing, UnpackProblem,
     WorkDirGuard, clutter, files, rar, sevenz_cli, zips,
 };
+use crate::work_ledger::WorkLedger;
 
 /// Sidebar location category in the Explorer-style Browse page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,6 +82,7 @@ const IGNORED_SYSTEM_FOLDERS: &[&str] = &[
 fn is_ignored_folder(name: &str, path: &Path) -> bool {
     let lower = name.to_ascii_lowercase();
     if lower.starts_with(".hodoku-work-")
+        || lower.starts_with(".hodoku-tar-")
         || IGNORED_SYSTEM_FOLDERS.iter().any(|&skip| skip == lower)
     {
         return true;
@@ -259,37 +263,70 @@ pub fn list_directory_filtered(dir: &Path) -> Result<DirectoryListing, String> {
 }
 
 /// Manages the per-process temporary directory holding files opened from the Archive Browser
-/// and cached inner `.tar` streams for compressed tarballs. Cleaned up on exit.
-#[derive(Debug, Clone)]
+/// and cached inner `.tar` streams for compressed tarballs. Cleaned up on exit and optionally
+/// tracked in [`WorkLedger`] for next-startup crash sweeps.
+#[derive(Clone)]
 pub struct ViewTempSession {
     root: PathBuf,
+    ledger: Option<Arc<WorkLedger>>,
+    tracked: Arc<AtomicBool>,
 }
 
 impl ViewTempSession {
     pub fn new() -> Self {
         Self {
             root: std::env::temp_dir().join(format!("hodoku-view-{}", std::process::id())),
+            ledger: None,
+            tracked: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    pub fn new_with_ledger(ledger: Arc<WorkLedger>) -> Self {
+        Self {
+            root: std::env::temp_dir().join(format!("hodoku-view-{}", std::process::id())),
+            ledger: Some(ledger),
+            tracked: Arc::new(AtomicBool::new(false)),
         }
     }
 
     pub fn at(root: PathBuf) -> Self {
-        Self { root }
+        Self {
+            root,
+            ledger: None,
+            tracked: Arc::new(AtomicBool::new(false)),
+        }
     }
 
     pub fn root(&self) -> &Path {
         &self.root
     }
 
+    fn ensure_tracked(&self) {
+        if let Some(ledger) = &self.ledger
+            && !self.tracked.swap(true, Ordering::Relaxed)
+        {
+            let _ = ledger.record(&self.root, std::process::id());
+        }
+    }
+
     pub fn tar_cache_dir(&self) -> PathBuf {
+        self.ensure_tracked();
         self.root.join("tar-cache")
     }
 
     pub fn files_dir(&self) -> PathBuf {
+        self.ensure_tracked();
         self.root.join("files")
     }
 
     pub fn cleanup(&self) {
-        let _ = fs::remove_dir_all(&self.root);
+        let _ = crate::work_ledger::remove_dir_all_retrying(&self.root);
+        if !self.root.exists()
+            && let Some(ledger) = &self.ledger
+        {
+            let _ = ledger.remove(&self.root);
+            self.tracked.store(false, Ordering::Relaxed);
+        }
     }
 }
 
@@ -746,7 +783,9 @@ pub fn extract_entry_for_open(
                         Err(failure) => return Err(unpack::problem(failure)),
                     }
                 };
-                let _stage_guard = stage_dir_owned.as_deref().map(WorkDirGuard);
+                let _stage_guard = stage_dir_owned
+                    .as_deref()
+                    .map(|path| WorkDirGuard::new(path, None));
                 sevenz_cli::unpack_selected(
                     sevenz_cli::UnpackArgs {
                         archive: &inner_tar,
@@ -1014,6 +1053,7 @@ mod tests {
                 pause: &PauseToken::new(),
                 seven_zip_path: None,
                 allow_parallel_zip: true,
+                work_ledger: None,
             },
             &mut |_| {},
             &mut keep_both,
@@ -1184,6 +1224,7 @@ mod tests {
                 pause: &PauseToken::new(),
                 seven_zip_path: None,
                 allow_parallel_zip: true,
+                work_ledger: None,
             },
             &mut |_| {},
             &mut keep_both,

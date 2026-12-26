@@ -26,6 +26,7 @@
 
 ### Fixed
 
+- **HODO-032** - **Work-Folder Cleanup on Quit & Crash** - Wait cleanly for active extractions to remove temporary folders on exit and silently sweep leftover partial work folders on next startup.
 - **HODO-018** - **Multi-Archive Right-Click Fix** - Queues all selected archives reliably when launching Hodoku from a closed state.
 
 ### Chore

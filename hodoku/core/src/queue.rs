@@ -25,9 +25,14 @@ use crate::unpack::{
     recycle_archive_if_complete, sets_among, temp_work_folder_in,
 };
 use crate::window_delay::estimate_remaining_secs;
+use crate::work_ledger::WorkLedger;
 
 /// Minimum interval between emitted progress events during active extraction (~15 Hz).
 const PROGRESS_THROTTLE: Duration = Duration::from_millis(65);
+
+/// Bounded grace window waiting for active workers to cancel, wait for `7z.exe`, and remove their
+/// temporary work folders on clean exit (kept comfortably inside `Publish-Portable.ps1`'s 15 s timeout).
+pub const DEFAULT_SHUTDOWN_WAIT: Duration = Duration::from_secs(9);
 
 pub type JobId = u64;
 
@@ -287,12 +292,14 @@ struct Inner {
 
 pub struct ExtractionQueue {
     inner: Mutex<Inner>,
+    workers_done: Condvar,
     next_id: AtomicU64,
     passwords: PasswordStore,
     session_passwords: Arc<SessionPasswords>,
     disks: Arc<dyn DiskSpace>,
     drive_detector: Arc<dyn DriveDetector>,
     seven_zip_path: Option<PathBuf>,
+    work_ledger: Mutex<Option<Arc<WorkLedger>>>,
     on_event: Arc<dyn Fn(QueueEvent) + Send + Sync>,
     shut_down_flag: AtomicBool,
 }
@@ -350,12 +357,14 @@ impl ExtractionQueue {
                 password_prompt_timeout_secs: DEFAULT_PASSWORD_PROMPT_TIMEOUT_SECS,
                 shutting_down: false,
             }),
+            workers_done: Condvar::new(),
             next_id: AtomicU64::new(1),
             passwords,
             session_passwords,
             disks,
             drive_detector,
             seven_zip_path,
+            work_ledger: Mutex::new(None),
             on_event,
             shut_down_flag: AtomicBool::new(false),
         })
@@ -380,6 +389,13 @@ impl ExtractionQueue {
             None,
             on_event,
         ))
+    }
+
+    pub fn set_work_ledger(&self, ledger: Arc<WorkLedger>) {
+        *self
+            .work_ledger
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ledger);
     }
 
     pub fn set_password_prompt_timeout_secs(&self, secs: u32) {
@@ -1465,6 +1481,13 @@ impl ExtractionQueue {
     }
 
     pub fn shut_down(&self) {
+        let _ = self.shut_down_with_timeout(DEFAULT_SHUTDOWN_WAIT);
+    }
+
+    /// Cancels all active jobs, wakes any conflict waiters, and waits up to `timeout` for active
+    /// drive worker threads (and their `WorkDirGuard` directory cleanups) to finish.
+    /// Returns `true` if all active workers exited before the deadline.
+    pub fn shut_down_with_timeout(&self, timeout: Duration) -> bool {
         self.shut_down_flag.store(true, Ordering::SeqCst);
         let mut waiters = Vec::new();
         {
@@ -1485,9 +1508,33 @@ impl ExtractionQueue {
         for waiter in waiters {
             waiter.resolve(None);
         }
+
+        let deadline = Instant::now() + timeout;
+        let mut inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        while !inner.active_drive_workers.is_empty() {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return false;
+            }
+            let (next, wait_result) = self
+                .workers_done
+                .wait_timeout(inner, remaining)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            inner = next;
+            if wait_result.timed_out() && !inner.active_drive_workers.is_empty() {
+                return false;
+            }
+        }
+        true
     }
 
     fn emit_snapshot(&self, snapshot: QueueSnapshot) {
+        if self.shut_down_flag.load(Ordering::SeqCst) {
+            return;
+        }
         (self.on_event)(QueueEvent::Snapshot(snapshot));
     }
 
@@ -1511,6 +1558,7 @@ impl ExtractionQueue {
                             inner.active_drive_workers.remove(self.drive);
                         }
                     }
+                    self.queue.workers_done.notify_all();
                 }
             }
             let _guard = WorkerGuard {
@@ -1699,6 +1747,12 @@ impl ExtractionQueue {
             answer
         };
 
+        let work_ledger = self
+            .work_ledger
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+
         let outcome = if let Some(sel) = &selection {
             let selective = SelectiveRequest {
                 set,
@@ -1716,6 +1770,7 @@ impl ExtractionQueue {
                 pause,
                 seven_zip_path: self.seven_zip_path.as_deref(),
                 allow_parallel_zip,
+                work_ledger: work_ledger.as_deref(),
             };
             unpack::unpack_selected(&selective, &mut on_progress, &mut on_conflict)
         } else {
@@ -1730,6 +1785,7 @@ impl ExtractionQueue {
                 pause,
                 seven_zip_path: self.seven_zip_path.as_deref(),
                 allow_parallel_zip,
+                work_ledger: work_ledger.as_deref(),
             };
             unpack::unpack(&request, &mut on_progress, &mut on_conflict)
         };
@@ -2437,5 +2493,43 @@ mod tests {
                 .iter()
                 .all(|j| matches!(j.status, JobStatus::Done { .. }))
         });
+    }
+
+    #[test]
+    fn shut_down_waits_for_active_worker_and_cleans_work_folder_and_ledger() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("Album.zip");
+        make_zip(&archive, &[("a.txt", b"new-content")], None);
+        fs::write(dir.path().join("a.txt"), b"existing").unwrap();
+
+        let ledger = Arc::new(WorkLedger::open(
+            dir.path().join(crate::work_ledger::LEDGER_FILENAME),
+        ));
+        let queue = ExtractionQueue::new(
+            PasswordStore::at(dir.path().join("pw.txt")),
+            Arc::new(Roomy),
+            None,
+            Arc::new(|_| {}),
+        );
+        queue.set_work_ledger(Arc::clone(&ledger));
+
+        let id = queue
+            .enqueue_paths(&[archive], UnpackPlace::Smart, false, None)
+            .job_ids[0];
+        wait_until(|| {
+            queue
+                .snapshot()
+                .jobs
+                .iter()
+                .any(|j| j.id == id && matches!(j.status, JobStatus::NeedsConflict { .. }))
+        });
+
+        let active_entries = ledger.entries();
+        assert_eq!(active_entries.len(), 1);
+        assert!(active_entries[0].path.exists());
+
+        assert!(queue.shut_down_with_timeout(Duration::from_secs(5)));
+        assert!(ledger.entries().is_empty());
+        assert!(!active_entries[0].path.exists());
     }
 }

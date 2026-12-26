@@ -42,6 +42,7 @@ use hodoku_core::unpack::{
 use hodoku_core::window_delay::{
     LaunchMode, VisibilityAction, VisibilityInput, WindowVisibilityPolicy,
 };
+use hodoku_core::work_ledger::{LEDGER_FILENAME, WorkLedger};
 use serde::Serialize;
 use tauri::utils::config::AppDirectoriesOverride;
 use tauri::window::{ProgressBarState, ProgressBarStatus};
@@ -1631,6 +1632,13 @@ pub fn run() {
                 }
             }
 
+            let work_ledger = Arc::new(WorkLedger::open(data_dir.join(LEDGER_FILENAME)));
+            let sweep_ledger = Arc::clone(&work_ledger);
+            thread::spawn(move || {
+                let _ = sweep_ledger.sweep_stale();
+            });
+            queue.set_work_ledger(Arc::clone(&work_ledger));
+
             let state = Arc::new(AppState {
                 data_folder: data_dir,
                 settings,
@@ -1641,7 +1649,7 @@ pub fn run() {
                     launch_mode,
                     current_settings.show_window_after_secs,
                 )),
-                browse_temp: ViewTempSession::new(),
+                browse_temp: ViewTempSession::new_with_ledger(work_ledger),
                 browse_sessions: Mutex::new(HashMap::new()),
                 pending_browse: Mutex::new(None),
             });

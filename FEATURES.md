@@ -15,7 +15,7 @@
 - Groups split archive parts automatically (`.part1.rar`, `.rar` + `.r00`, `.7z.001`, `.zip.001`, `.z01` + `.zip`).
 - Automatically detects and decodes legacy Japanese Shift-JIS (CP932) ZIP filenames, including `0x5C` trail bytes.
 - Skips OS metadata clutter (`Thumbs.db`, `.DS_Store`, `__MACOSX`) while preserving `desktop.ini` and leaving nested archives packed.
-- Checks free disk space (with margin) and unpacks into a temporary folder on the destination drive before moving into place, leaving nothing behind on failure or cancel.
+- Checks free disk space (with margin) and unpacks into a temporary folder on the destination drive before moving into place; clean close waits up to 9 s for active workers and `7z.exe` to remove temporary folders, and an atomic active work-folder ledger silently sweeps leftover crash folders on next startup (retaining entries for offline drives until reconnected).
 - Supports `Smart`, `Folder`, and `Here` placement modes, explicit conflict handling (`Replace` via Recycle Bin without merging, `Skip` preserving the archive, `Keep Both`, and `Apply to All`), pause/resume (including 7-Zip thread suspend/resume), cancellation, and byte + file progress reporting.
 - Windowless `hodoku` CLI (`extract`, `list`, `passwords`) with `--place`, `--output`, `--delete`, `--conflict`, `--password`, `--save-password`, `--json`, and distinct exit codes (`0`, `1`, `3`–`8`, `130`).
 

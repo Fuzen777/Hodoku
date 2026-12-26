@@ -250,6 +250,7 @@ fn run_with(
             pause: &PauseToken::new(),
             seven_zip_path: None,
             allow_parallel_zip: true,
+            work_ledger: None,
         },
         &mut |_| {},
         on_conflict,
@@ -453,6 +454,7 @@ fn zip_passwords_and_progress_report_bytes_and_files() {
             pause: &PauseToken::new(),
             seven_zip_path: None,
             allow_parallel_zip: true,
+            work_ledger: None,
         },
         &mut |p| events.push(p),
         &mut keep_both,
@@ -602,6 +604,7 @@ fn rar_fixtures_unpack_passwords_and_missing_parts() {
             pause: &PauseToken::new(),
             seven_zip_path: None,
             allow_parallel_zip: true,
+            work_ledger: None,
         },
         &mut |p| {
             if p.files_total == 2 && p.bytes_total == 207_050 {
@@ -688,6 +691,7 @@ fn sevenz_plain_password_hidden_clutter_and_split() {
             pause: &PauseToken::new(),
             seven_zip_path: None,
             allow_parallel_zip: true,
+            work_ledger: None,
         },
         &mut |p| progress_events.push(p),
         &mut keep_both,
@@ -883,6 +887,7 @@ fn parallel_large_zip_extracts_plain_and_mixed_with_exact_progress() {
             pause: &PauseToken::new(),
             seven_zip_path: None,
             allow_parallel_zip: true,
+            work_ledger: None,
         },
         &mut |p| last_progress = p,
         &mut keep_both,
@@ -965,6 +970,7 @@ fn parallel_large_zip_cancel_leaves_nothing_behind() {
             pause: &PauseToken::new(),
             seven_zip_path: None,
             allow_parallel_zip: true,
+            work_ledger: None,
         },
         &mut |p| {
             if p.bytes_done > 0 {

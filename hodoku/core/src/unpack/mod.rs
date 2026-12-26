@@ -29,6 +29,7 @@ pub use self::sets::{
 use crate::cancel::CancelToken;
 use crate::pause::PauseToken;
 use crate::room::{self, DiskSpace};
+use crate::work_ledger::WorkLedger;
 
 /// Where extracted contents are placed relative to the archive or output folder.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -192,6 +193,8 @@ pub struct Request<'a> {
     pub seven_zip_path: Option<&'a Path>,
     /// Allows multi-threaded extraction for large ZIP entries (`true` on SSD/default, `false` on HDD).
     pub allow_parallel_zip: bool,
+    /// Optional active work-folder ledger for crash/forced-exit startup sweeps.
+    pub work_ledger: Option<&'a WorkLedger>,
 }
 
 /// Parameters for unpacking a selected subset of entries from an `ArchiveSet`.
@@ -217,6 +220,8 @@ pub struct SelectiveRequest<'a> {
     pub seven_zip_path: Option<&'a Path>,
     /// Allows multi-threaded extraction for large ZIP entries (`true` on SSD/default, `false` on HDD).
     pub allow_parallel_zip: bool,
+    /// Optional active work-folder ledger for crash/forced-exit startup sweeps.
+    pub work_ledger: Option<&'a WorkLedger>,
 }
 
 /// Completed extraction summary.
@@ -240,12 +245,30 @@ pub struct Unpacked {
     pub used_password: Option<String>,
 }
 
-/// RAII guard guaranteeing the temporary work directory is always removed on exit.
-pub(crate) struct WorkDirGuard<'a>(pub(crate) &'a Path);
+/// RAII guard guaranteeing the temporary work directory is always removed on exit and tracked
+/// in the optional [`WorkLedger`] until deletion completes.
+pub(crate) struct WorkDirGuard<'a> {
+    path: &'a Path,
+    ledger: Option<&'a WorkLedger>,
+}
+
+impl<'a> WorkDirGuard<'a> {
+    pub(crate) fn new(path: &'a Path, ledger: Option<&'a WorkLedger>) -> Self {
+        if let Some(ledger) = ledger {
+            let _ = ledger.record(path, std::process::id());
+        }
+        Self { path, ledger }
+    }
+}
 
 impl Drop for WorkDirGuard<'_> {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(self.0);
+        let _ = crate::work_ledger::remove_dir_all_retrying(self.path);
+        if !self.path.exists()
+            && let Some(ledger) = self.ledger
+        {
+            let _ = ledger.remove(self.path);
+        }
     }
 }
 
@@ -322,9 +345,9 @@ fn attempt(
     // For compressed tarballs, extract the outer compressed stream into a staging subdir first so
     // we can list the real `.tar` contents, check disk space accurately, and stream real progress.
     let work = request.work_folder;
+    let _guard = WorkDirGuard::new(work, request.work_ledger);
     let _ = fs::remove_dir_all(work);
     fs::create_dir_all(work).map_err(|error| Failure::write(work, &error))?;
-    let _guard = WorkDirGuard(work);
 
     let (listing, left_out) = match set.format {
         Format::Zip => {
@@ -384,9 +407,9 @@ fn attempt(
                 std::process::id(),
                 work.file_name().unwrap_or_default().to_string_lossy()
             ));
+            let _stage_guard = WorkDirGuard::new(&stage_dir, request.work_ledger);
             let _ = fs::remove_dir_all(&stage_dir);
             fs::create_dir_all(&stage_dir).map_err(|error| Failure::write(&stage_dir, &error))?;
-            let _stage_guard = WorkDirGuard(&stage_dir);
 
             let outer_listing =
                 sevenz_cli::list(first, password, request.seven_zip_path, request.cancel)?;
@@ -520,9 +543,9 @@ fn attempt_selected(
     fs::create_dir_all(target).map_err(|error| Failure::write(target, &error))?;
 
     let work = request.work_folder;
+    let _guard = WorkDirGuard::new(work, request.work_ledger);
     let _ = fs::remove_dir_all(work);
     fs::create_dir_all(work).map_err(|error| Failure::write(work, &error))?;
-    let _guard = WorkDirGuard(work);
 
     check_room(request.disks, target, request.expected_bytes)?;
 
@@ -573,31 +596,29 @@ fn attempt_selected(
             Vec::new()
         }
         Format::TarCompressed => {
-            let mut stage_dir_owned: Option<PathBuf> = None;
+            let stage_dir = target.join(format!(
+                ".hodoku-tar-{}-{}",
+                std::process::id(),
+                work.file_name().unwrap_or_default().to_string_lossy()
+            ));
+            let mut _stage_guard: Option<WorkDirGuard<'_>> = None;
             let inner_tar = if let Some(cached) = request.cached_inner_tar
                 && cached.is_file()
             {
                 cached.to_path_buf()
             } else {
-                let stage_dir = target.join(format!(
-                    ".hodoku-tar-{}-{}",
-                    std::process::id(),
-                    work.file_name().unwrap_or_default().to_string_lossy()
-                ));
+                _stage_guard = Some(WorkDirGuard::new(&stage_dir, request.work_ledger));
                 let _ = fs::remove_dir_all(&stage_dir);
                 fs::create_dir_all(&stage_dir)
                     .map_err(|error| Failure::write(&stage_dir, &error))?;
-                let res = unpack_tar_outer_to(
+                unpack_tar_outer_to(
                     set,
                     password,
                     request.seven_zip_path,
                     &stage_dir,
                     request.cancel,
-                );
-                stage_dir_owned = Some(stage_dir);
-                res?
+                )?
             };
-            let _stage_guard = stage_dir_owned.as_deref().map(WorkDirGuard);
             sevenz_cli::unpack_selected(
                 sevenz_cli::UnpackArgs {
                     archive: &inner_tar,
@@ -1013,7 +1034,7 @@ pub fn list_entries(
                 let inner_res = fs::create_dir_all(&stage_dir)
                     .map_err(|error| Failure::write(&stage_dir, &error))
                     .and_then(|()| {
-                        let _guard = WorkDirGuard(&stage_dir);
+                        let _guard = WorkDirGuard::new(&stage_dir, None);
                         let inner_tar =
                             unpack_tar_outer_to(set, password, seven_zip_path, &stage_dir, cancel)?;
                         sevenz_cli::list_entries(&inner_tar, None, seven_zip_path, cancel)
