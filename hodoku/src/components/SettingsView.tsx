@@ -1,5 +1,9 @@
 import { FolderOpen } from "lucide-react";
-import { WhatsNewAboutRow } from "@fuzen/ui/react";
+import {
+  DataLocationRow,
+  WhatsNewAboutCard,
+  type AboutUpdaterProps,
+} from "@fuzen/ui/react";
 import { strings } from "../strings";
 import type {
   AppInfo,
@@ -26,6 +30,9 @@ export interface SettingsViewProps {
   onOpenDataFolder: () => void;
   onOpenPasswordsFolder: () => void;
   onOpenWhatsNew: () => void;
+  onMoveData?: (toLocal: boolean) => void | Promise<void>;
+  dataMoveError?: string | null;
+  updater?: AboutUpdaterProps;
 }
 
 const PLACE_OPTIONS = [
@@ -76,6 +83,9 @@ export function SettingsView({
   onOpenDataFolder,
   onOpenPasswordsFolder,
   onOpenWhatsNew,
+  onMoveData,
+  dataMoveError,
+  updater,
 }: SettingsViewProps) {
   const update = (patch: Partial<Settings>) => {
     void onSaveSettings({ ...settings, ...patch });
@@ -333,14 +343,28 @@ export function SettingsView({
           </Button>
         </div>
 
-        <WhatsNewAboutRow
+        <WhatsNewAboutCard
           appName={strings.appName}
           version={appInfo.version}
           autoOpen={settings.whatsNew.autoOpen}
           hasUnseen={false}
           onOpenWhatsNew={onOpenWhatsNew}
           onToggleAutoOpen={(autoOpen) => update({ whatsNew: { autoOpen } })}
+          updater={updater}
         />
+
+        {onMoveData && (
+          <DataLocationRow
+            state={{
+              dataLocation: appInfo.dataLocation,
+              canUseLocalData: appInfo.canUseLocalData,
+              dataFolder: appInfo.dataFolder,
+              otherDataFolder: appInfo.otherDataFolder,
+            }}
+            error={dataMoveError}
+            onMoveData={onMoveData}
+          />
+        )}
       </section>
     </div>
   );

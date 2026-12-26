@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "id": "HODO-030",
+  "aliases": [],
+  "title": "Update Fuzen-UI repo URLs to Fuzen-Kit",
+  "description": "`Fuzen777/Fuzen-UI` was renamed to `Fuzen777/Fuzen-Kit`. The npm package name (`@fuzen/ui`), release tarball name (`fuzen-ui-X.Y.Z.tgz`), and `tauri-plugin-fuzen-*` crate names are unchanged; GitHub redirects keep existing lockfiles working in the meantime.\n\nWhen the working tree is ready, update `Fuzen-UI` references to `Fuzen-Kit` in:\n- `hodoku/package.json` (and `hodoku/package-lock.json`)\n- `hodoku/src-tauri/Cargo.toml` (and `hodoku/Cargo.lock`)\n- `FEATURES.md`\n- `AGENTS.md`",
+  "type": "chore",
+  "status": "done",
+  "priority": 5,
+  "labels": [],
+  "order": 24000.0,
+  "parent": null,
+  "blocked_by": [],
+  "comments": [
+    {
+      "id": "d087ae7e-1ebf-4ae7-a32f-951d671c4337",
+      "author": "Gemini",
+      "author_type": "agent",
+      "body": "Updated `Fuzen-UI` `v0.6.0` references to `Fuzen-Kit` `v0.9.0` across `hodoku/package.json` (`package-lock.json`), `hodoku/src-tauri/Cargo.toml` (`Cargo.lock`), `hodoku/core/Cargo.toml`, `FEATURES.md`, and `AGENTS.md`. Verified via `Scripts\\Check.cmd` (`82/82` Rust tests, `31/31` Vitest, Clippy + ESLint zero warnings).",
+      "created_at": "2026-12-26T12:50:49Z",
+      "updated_at": "2026-12-26T12:50:49Z"
+    }
+  ],
+  "effort": "xs",
+  "template": "chore",
+  "include_in_changelog": false,
+  "created_at": "2026-12-26T01:15:14Z",
+  "updated_at": "2026-12-26T12:52:02Z",
+  "closed_at": "2026-12-26T12:52:02Z"
+}

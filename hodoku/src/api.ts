@@ -24,9 +24,13 @@ export function isTauri(): boolean {
 }
 
 const DEFAULT_APP_INFO: AppInfo = {
-  version: "0.1.21",
+  version: "0.1.22",
   portable: false,
+  installStatus: "other",
+  dataLocation: "appdata",
   dataFolder: "C:\\Users\\Demo\\AppData\\Local\\Hodoku",
+  otherDataFolder: "D:\\Apps\\Fuzen\\Hodoku\\data",
+  canUseLocalData: true,
   passwordsFile: "C:\\Users\\Demo\\AppData\\Local\\Hodoku\\archive-passwords.txt",
   backdropSupport: { mica: true, micaAlt: true, acrylic: true },
 };
@@ -55,6 +59,7 @@ const DEFAULT_SETTINGS: Settings = {
   },
   appearance: { theme: "auto", backdrop: "solid" },
   whatsNew: { autoOpen: true },
+  updateMode: "notify",
   lastRunVersion: null,
 };
 
@@ -273,6 +278,10 @@ export const api = {
   async openDataFolder(): Promise<void> {
     if (!isTauri()) return;
     await invoke("open_data_folder");
+  },
+  async moveDataLocation(toLocal: boolean): Promise<void> {
+    if (!isTauri()) return;
+    await invoke("move_data_location", { toLocal });
   },
   async openPasswordsFolder(): Promise<void> {
     if (!isTauri()) return;

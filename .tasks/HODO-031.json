@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "id": "HODO-031",
+  "aliases": [],
+  "title": "Add shared updater plugin and dual-target release workflow",
+  "description": "## Goal\nOnboard Hodoku onto the shared updater (`Apps/DOCUMENTATION/Specs/Shared Updater.md`, `Fuzen-Kit v0.8.0+`).\n\n## Behavior\n- Wire `tauri-plugin-fuzen-updater` (`companion_paths: [\"cli\", \"resources\"]`, `.portable.txt` preserved, active archive extraction queue busy guard, queue + window placement exit hook).\n- Add Option A `WhatsNewAboutCard` (`Manual | Notify | Download | Auto`) and opt-in Option B `TitleBarUpdateButton`.\n- Generate Minisign keypair, add `TAURI_SIGNING_PRIVATE_KEY` secret, and create `workflow_dispatch` `.github/workflows/release.yml` publishing dual-target `latest.json`.\n\n## Out of Scope\n- Bundled 7-Zip version updates.\n\nPrerequisite: Release `Fuzen-Kit v0.8.0` via `/release`.",
+  "type": "feature",
+  "status": "review",
+  "priority": 5,
+  "labels": [],
+  "order": 25000.0,
+  "parent": null,
+  "blocked_by": [],
+  "comments": [
+    {
+      "id": "597fe2b1-d141-4fb5-a9bd-9b165bf4e14e",
+      "author": "Gemini",
+      "author_type": "agent",
+      "body": "Wired `tauri-plugin-fuzen-updater` (`v0.9.0`), `fuzen-launch` (`v0.9.0` de-elevation + `.meta.json` + `DataLocationRow`), and `@fuzen/ui/react` `ToastProvider` (`bottomOffset={16}`) into Hodoku (`0.1.22` dev commit):\n\n- Generated Minisign keypair at `C:\\Users\\Fuzen\\.tauri\\hodoku.key` (+ `.pub`), uploaded `TAURI_SIGNING_PRIVATE_KEY` secret to `Fuzen777/Hodoku` (now public).\n- Wired `Builder::new().companion_paths([\"cli\", \"resources\"])`, active-extraction busy guard, clean queue/password/temp exit hook, `fuzen-updater:default` capability, `update_mode` in `settings.json`, `WhatsNewAboutCard` (with `Switch to Portable` and `Repair Install`), and `TitleBarUpdateButton`.\n- Added `tauri.release.conf.json`, dual-target `.github/workflows/release.yml` (packaging `Hodoku.exe`, `cli\\`, `resources\\`, and `.meta.json`), and `.release.json`.\n- Replaced local `ToastStack.tsx` + `toast.ts` with `@fuzen/ui/react` Style A2 notifications.\n- Replaced `.portable.txt`-only logic with `fuzen-launch::meta` (`.meta.json`, registry verification, auto-migration), `--move-data` restart handoff, `DataLocationRow` in Settings → About, and launch-time de-elevation (`--quit-for-publish=`, `--remove-handlers` opt-outs).\n- Verified: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (`82/82`), `npm run check` (`31/31`).\n- Ready for `/release` once portable smoke test passes.",
+      "created_at": "2026-12-26T12:50:50Z",
+      "updated_at": "2026-12-26T12:50:50Z"
+    }
+  ],
+  "effort": "m",
+  "template": "feature",
+  "review_since": "2026-12-26T12:52:02Z",
+  "changelog_entry": "**In-App Updates and Data Location Switcher** - Check, download, and install signed updates directly from Settings → About, switch data between AppData and the app folder on restart, and recover orphaned Windows installations.",
+  "created_at": "2026-12-26T03:06:46Z",
+  "updated_at": "2026-12-26T12:52:02Z",
+  "closed_at": null
+}

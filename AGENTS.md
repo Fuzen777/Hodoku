@@ -37,7 +37,7 @@ title: AGENTS
 
 ## Data Storage
 
-- Settings live in `<data_folder>/settings.json` (`%LocalAppData%\Hodoku` for installed copies, `<exe_dir>\data` when `.portable.txt` sits beside `Hodoku.exe`, overrideable in debug via `HODOKU_DATA_DIR`).
+- Settings live in `<data_folder>/settings.json` (`%LocalAppData%\Hodoku` for installed copies, `<exe_dir>\data` when `.meta.json` selects `local` or legacy `.portable.txt` sits beside `Hodoku.exe`, overrideable in debug via `HODOKU_DATA_DIR`).
 - The shared archive passwords list always sits at `%LocalAppData%\Hodoku\archive-passwords.txt` (even for portable copies), plain text, one password per line, most recently used first.
 - Override passwords path with `HODOKU_PASSWORDS_FILE` and `7z.exe` with `HODOKU_7Z_PATH`.
 
@@ -45,3 +45,17 @@ title: AGENTS
 
 - Hybrid dev/release workflow: bump the patch version in `hodoku/Cargo.toml` (keeping `hodoku/Cargo.lock`), `hodoku/package.json`, and `hodoku/package-lock.json` together during day-to-day dev commits, record `changelog_entry` on the Koma task, and leave `CHANGELOG.md` and `v*` tags to `/release`.
 - Never edit `.tasks/` files by hand; always use Koma MCP or the `koma` CLI.
+
+<!-- koma:start -->
+## Issue Tracking (Koma)
+
+- Prefer the `koma` MCP server when connected (`koma_prime` and `koma_ready_tasks`), and fall back to the CLI (`koma prime` or `koma ready --json`) otherwise.
+- Log implementation notes as agent comments (`koma_update_task` with `comment`, or `koma_add_comment` with `author_type: "agent"`) instead of overwriting descriptions.
+- Move verified work into `review` unless `AGENTS.md` asks to move directly to `done`.
+- Change tasks, comments and checks only through Koma (MCP or CLI); never edit `.tasks/` files by hand, as that causes sync divergences.
+- Stage and commit only `.tasks/` files for tasks you worked on (`agent-ready`, active, `review`, or `done`); never commit unready backlog drafts (`triage`/`pending` without `agent-ready`) or unrelated `.tasks/` files.
+- Before committing, check all staged files (code, docs, `.tasks/`, and attachments) for secrets and identifying information (local user paths such as `C:\Users\<name>\...`, emails, real names, private URLs) and replace with repo-relative paths or placeholders; if identifying info is inside a `.tasks/` file, update it through Koma or leave that `.tasks/` file unstaged and tell the user rather than editing `.tasks/` by hand.
+- Use your model name when commenting (Claude, Gemini, Deepseek…) instead of your harness name when commenting.
+- Tasks with paths like C:\Users\Fuzen\ with no actual identifying information are fine to commit.
+- Run Build-Portable after a koma-work session.
+<!-- koma:end -->

@@ -2661,10 +2661,10 @@
           "markdownDescription": "Denies the set_overlay_config command without any pre-configured scope."
         },
         {
-          "description": "Lets the title bar say where its Maximize button is, so that Windows shows Snap Layouts there.\n#### This default permission set includes:\n\n- `allow-place-maximize-button`",
+          "description": "Lets the title bar report Maximize button bounds for Snap Layouts and sync Windows' native caption border.\n#### This default permission set includes:\n\n- `allow-place-maximize-button`\n- `allow-set-caption-color`",
           "type": "string",
           "const": "fuzen-title-bar:default",
-          "markdownDescription": "Lets the title bar say where its Maximize button is, so that Windows shows Snap Layouts there.\n#### This default permission set includes:\n\n- `allow-place-maximize-button`"
+          "markdownDescription": "Lets the title bar report Maximize button bounds for Snap Layouts and sync Windows' native caption border.\n#### This default permission set includes:\n\n- `allow-place-maximize-button`\n- `allow-set-caption-color`"
         },
         {
           "description": "Enables the place_maximize_button command without any pre-configured scope.",
@@ -2673,10 +2673,136 @@
           "markdownDescription": "Enables the place_maximize_button command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_caption_color command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-title-bar:allow-set-caption-color",
+          "markdownDescription": "Enables the set_caption_color command without any pre-configured scope."
+        },
+        {
           "description": "Denies the place_maximize_button command without any pre-configured scope.",
           "type": "string",
           "const": "fuzen-title-bar:deny-place-maximize-button",
           "markdownDescription": "Denies the place_maximize_button command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_caption_color command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-title-bar:deny-set-caption-color",
+          "markdownDescription": "Denies the set_caption_color command without any pre-configured scope."
+        },
+        {
+          "description": "Allows Fuzen apps to check, download, configure, and apply signed in-app updates.\n#### This default permission set includes:\n\n- `allow-get-state`\n- `allow-set-mode`\n- `allow-check-now`\n- `allow-download-update`\n- `allow-cancel-download`\n- `allow-apply-update`\n- `allow-consume-last-result`\n- `allow-switch-to-portable`\n- `allow-repair-installation`",
+          "type": "string",
+          "const": "fuzen-updater:default",
+          "markdownDescription": "Allows Fuzen apps to check, download, configure, and apply signed in-app updates.\n#### This default permission set includes:\n\n- `allow-get-state`\n- `allow-set-mode`\n- `allow-check-now`\n- `allow-download-update`\n- `allow-cancel-download`\n- `allow-apply-update`\n- `allow-consume-last-result`\n- `allow-switch-to-portable`\n- `allow-repair-installation`"
+        },
+        {
+          "description": "Enables the apply_update command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-updater:allow-apply-update",
+          "markdownDescription": "Enables the apply_update command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the cancel_download command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-updater:allow-cancel-download",
+          "markdownDescription": "Enables the cancel_download command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the check_now command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-updater:allow-check-now",
+          "markdownDescription": "Enables the check_now command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the consume_last_result command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-updater:allow-consume-last-result",
+          "markdownDescription": "Enables the consume_last_result command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the download_update command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-updater:allow-download-update",
+          "markdownDescription": "Enables the download_update command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-updater:allow-get-state",
+          "markdownDescription": "Enables the get_state command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the repair_installation command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-updater:allow-repair-installation",
+          "markdownDescription": "Enables the repair_installation command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_mode command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-updater:allow-set-mode",
+          "markdownDescription": "Enables the set_mode command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the switch_to_portable command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-updater:allow-switch-to-portable",
+          "markdownDescription": "Enables the switch_to_portable command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the apply_update command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-updater:deny-apply-update",
+          "markdownDescription": "Denies the apply_update command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cancel_download command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-updater:deny-cancel-download",
+          "markdownDescription": "Denies the cancel_download command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the check_now command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-updater:deny-check-now",
+          "markdownDescription": "Denies the check_now command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the consume_last_result command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-updater:deny-consume-last-result",
+          "markdownDescription": "Denies the consume_last_result command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the download_update command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-updater:deny-download-update",
+          "markdownDescription": "Denies the download_update command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-updater:deny-get-state",
+          "markdownDescription": "Denies the get_state command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the repair_installation command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-updater:deny-repair-installation",
+          "markdownDescription": "Denies the repair_installation command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_mode command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-updater:deny-set-mode",
+          "markdownDescription": "Denies the set_mode command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the switch_to_portable command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-updater:deny-switch-to-portable",
+          "markdownDescription": "Denies the switch_to_portable command without any pre-configured scope."
         },
         {
           "description": "This permission set allows opening `mailto:`, `tel:`, `https://` and `http://` urls using their default application\nas well as reveal file in directories using default file explorer\n#### This default permission set includes:\n\n- `allow-open-url`\n- `allow-reveal-item-in-dir`\n- `allow-default-urls`",

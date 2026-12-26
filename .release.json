@@ -6,5 +6,6 @@
     { "path": "hodoku/Cargo.toml", "kind": "cargo-toml", "workspace": true }
   ],
   "cargoLock": "hodoku/Cargo.toml",
-  "build": { "command": "Scripts\\Hodoku - Build-Portable.cmd", "shell": "cmd" }
+  "build": { "command": "Scripts\\Hodoku - Build-Portable.cmd", "shell": "cmd" },
+  "publish": { "kind": "github-workflow", "workflow": "release.yml" }
 }

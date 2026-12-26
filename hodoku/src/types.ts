@@ -9,10 +9,18 @@ export interface BackdropSupport {
   acrylic: boolean;
 }
 
+export type InstallStatus = "installed" | "portable" | "orphanedInstall" | "other";
+export type DataLocationKind = "local" | "appdata";
+export type UpdateMode = "manual" | "notify" | "download" | "auto";
+
 export interface AppInfo {
   version: string;
   portable: boolean;
+  installStatus: InstallStatus;
+  dataLocation: DataLocationKind;
   dataFolder: string;
+  otherDataFolder: string;
+  canUseLocalData: boolean;
   passwordsFile: string;
   backdropSupport: BackdropSupport;
 }
@@ -64,6 +72,7 @@ export interface Settings {
   whatsNew: {
     autoOpen: boolean;
   };
+  updateMode: UpdateMode;
   lastRunVersion: string | null;
 }
 

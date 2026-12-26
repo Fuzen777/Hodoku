@@ -7,8 +7,20 @@ import {
   Upload,
 } from "lucide-react";
 import { attachTooltipHost } from "@fuzen/ui/core";
-import { ContextMenuProvider, WhatsNewModal } from "@fuzen/ui/react";
-import { ThemeButton, TitleBar, watchOpenedNotifications } from "@fuzen/ui/tauri/react";
+import {
+  ContextMenuProvider,
+  TitleBarUpdateButton,
+  ToastProvider,
+  WhatsNewModal,
+  useToast,
+} from "@fuzen/ui/react";
+import {
+  ThemeButton,
+  TitleBar,
+  useFuzenUpdater,
+  watchOpenedNotifications,
+} from "@fuzen/ui/tauri/react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, isTauri } from "./api";
 import { resolveNotificationTab, type ActiveView } from "./notificationRouting";
 import { ArchiveBrowser, type BrowseTarget } from "./components/ArchiveBrowser";
@@ -16,9 +28,7 @@ import { Button } from "./components/Button";
 import { QueueSection } from "./components/QueueSection";
 import { SettingsView } from "./components/SettingsView";
 import { StagedPanel } from "./components/StagedPanel";
-import { ToastProvider } from "./components/ToastStack";
 import { UpfrontPasswordCard } from "./components/UpfrontPasswordCard";
-import { useToast } from "./components/toast";
 import { strings } from "./strings";
 import { applyBackdrop, applyTheme } from "./theme";
 import type {
@@ -55,6 +65,7 @@ const DEFAULT_SETTINGS: Settings = {
   },
   appearance: { theme: "auto", backdrop: "solid" },
   whatsNew: { autoOpen: true },
+  updateMode: "notify",
   lastRunVersion: null,
 };
 
@@ -82,6 +93,39 @@ function HodokuApp() {
   const browseSeqRef = useRef(0);
   const [dragging, setDragging] = useState(false);
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+  const [dataMoveError, setDataMoveError] = useState<string | null>(null);
+  const settingsRef = useRef<Settings>(DEFAULT_SETTINGS);
+
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
+
+  const updater = useFuzenUpdater({
+    onReadyToast: (item) => toast.show(item),
+    onResultToast: (item) => toast.show(item),
+    onOpenWhatsNew: () => setWhatsNewOpen(true),
+    onPersistMode: async (mode) => {
+      const next = { ...settingsRef.current, updateMode: mode };
+      setSettings(next);
+      settingsRef.current = next;
+      try {
+        const saved = await api.saveSettings(next);
+        setSettings(saved);
+        settingsRef.current = saved;
+      } catch {
+        toast.show({ tone: "error", title: strings.settings.saveErrorToast });
+      }
+    },
+  });
+
+  const handleMoveData = useCallback(async (toLocal: boolean) => {
+    setDataMoveError(null);
+    try {
+      await api.moveDataLocation(toLocal);
+    } catch (error) {
+      setDataMoveError(error instanceof Error ? error.message : String(error));
+    }
+  }, []);
 
   const openInBrowser = useCallback((archivePath: string) => {
     browseSeqRef.current += 1;
@@ -426,7 +470,21 @@ function HodokuApp() {
           </div>
         }
         right={
-          <div className="flex items-center pr-1">
+          <div className="flex items-center gap-1 pr-1">
+            {updater.snapshot && (
+              <TitleBarUpdateButton
+                snapshot={updater.snapshot}
+                onClick={() => {
+                  if (updater.snapshot?.phase === "ready") {
+                    void updater.apply();
+                  } else if (updater.snapshot?.targetVersion) {
+                    updater.openOffer();
+                  } else {
+                    setView("settings");
+                  }
+                }}
+              />
+            )}
             <ThemeButton
               theme={settings.appearance.theme}
               onChange={handleThemeButton}
@@ -497,6 +555,34 @@ function HodokuApp() {
                 onOpenDataFolder={() => void api.openDataFolder()}
                 onOpenPasswordsFolder={() => void api.openPasswordsFolder()}
                 onOpenWhatsNew={() => setWhatsNewOpen(true)}
+                onMoveData={handleMoveData}
+                dataMoveError={dataMoveError}
+                updater={
+                  updater.snapshot
+                    ? {
+                        snapshot: updater.snapshot,
+                        idleActivityDetail: "active extractions",
+                        onCheckNow: () => void updater.checkNow(),
+                        onViewUpdate: () => updater.openOffer(),
+                        onDownloadAndInstall: () => void updater.download(),
+                        onCancelDownload: () => void updater.cancel(),
+                        onRestartToUpdate: () => void updater.apply(),
+                        onRetry: () => {
+                          if (updater.snapshot?.targetVersion) {
+                            void updater.download();
+                          } else {
+                            void updater.checkNow();
+                          }
+                        },
+                        onOpenReleasePage: () => {
+                          void openUrl("https://github.com/Fuzen777/Hodoku/releases");
+                        },
+                        onSwitchToPortable: () => updater.switchToPortable(),
+                        onRepairInstallation: () => updater.repairInstallation(),
+                        onChangeMode: (mode) => void updater.setMode(mode),
+                      }
+                    : undefined
+                }
               />
             ) : isEmpty ? (
               <div className="flex flex-col items-center justify-center rounded-[12px] border border-dashed border-line bg-surface px-6 py-16 text-center mt-6">
@@ -582,10 +668,36 @@ function HodokuApp() {
         mode="history"
         appName={strings.appName}
         appIcon={<img src="/favicon.svg" alt="" className="size-10 rounded-[8px]" />}
-        currentVersion={appInfo?.version ?? "0.1.21"}
+        repoUrl="https://github.com/Fuzen777/Hodoku"
+        currentVersion={appInfo?.version ?? "0.1.22"}
         releases={[]}
+        onOpenExternal={(url) => void openUrl(url)}
         onClose={() => setWhatsNewOpen(false)}
       />
+
+      {updater.offerState && (
+        <WhatsNewModal
+          open={updater.offerOpen}
+          mode="offer"
+          appName={strings.appName}
+          appIcon={<img src="/favicon.svg" alt="" className="size-10 rounded-[8px]" />}
+          repoUrl="https://github.com/Fuzen777/Hodoku"
+          currentVersion={appInfo?.version ?? "0.1.22"}
+          releases={updater.offerReleases}
+          offer={updater.offerState}
+          onInstallUpdate={() => {
+            if (updater.offerState?.phase === "ready") {
+              void updater.apply();
+            } else {
+              void updater.download();
+            }
+          }}
+          onCancelDownload={() => void updater.cancel()}
+          onRetryUpdate={() => void updater.download()}
+          onOpenExternal={(url) => void openUrl(url)}
+          onClose={updater.closeOffer}
+        />
+      )}
     </div>
   );
 }
@@ -593,7 +705,7 @@ function HodokuApp() {
 export function App() {
   return (
     <ContextMenuProvider suppressNativeMenu allowEditableNativeMenu>
-      <ToastProvider>
+      <ToastProvider bottomOffset={16}>
         <HodokuApp />
       </ToastProvider>
     </ContextMenuProvider>

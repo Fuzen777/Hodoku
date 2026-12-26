@@ -215,6 +215,16 @@ impl Default for NotificationSettings {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateMode {
+    Manual,
+    #[default]
+    Notify,
+    Download,
+    Auto,
+}
+
 /// Complete settings schema saved in `settings.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -229,6 +239,7 @@ pub struct Settings {
     pub notifications: NotificationSettings,
     pub appearance: AppearanceSettings,
     pub whats_new: WhatsNewSettings,
+    pub update_mode: UpdateMode,
     pub last_run_version: Option<String>,
 }
 
@@ -244,6 +255,7 @@ impl Default for Settings {
             notifications: NotificationSettings::default(),
             appearance: AppearanceSettings::default(),
             whats_new: WhatsNewSettings::default(),
+            update_mode: UpdateMode::default(),
             last_run_version: None,
         }
     }

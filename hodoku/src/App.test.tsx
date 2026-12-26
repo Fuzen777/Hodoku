@@ -127,9 +127,13 @@ describe("Backdrop options", () => {
     render(
       <SettingsView
         appInfo={{
-          version: "0.1.13",
+          version: "0.1.22",
           portable: false,
+          installStatus: "installed",
+          dataLocation: "appdata",
           dataFolder: "C:\\Data",
+          otherDataFolder: "D:\\Apps\\Hodoku\\data",
+          canUseLocalData: true,
           passwordsFile: "C:\\Data\\archive-passwords.txt",
           backdropSupport: { mica: true, micaAlt: true, acrylic: true },
         }}
@@ -143,6 +147,7 @@ describe("Backdrop options", () => {
           notifications: { attentionMode: "bringToFront", errorNotifications: true },
           appearance: { theme: "light", backdrop: "solid" },
           whatsNew: { autoOpen: true },
+          updateMode: "notify",
           lastRunVersion: null,
         }}
         contextMenuStatus={{ registered: false, ownedByThisCopy: false, holderPath: null }}

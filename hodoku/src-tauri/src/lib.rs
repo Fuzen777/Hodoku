@@ -12,6 +12,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use args::{LaunchIntent, StartupIntentBuffer};
+use fuzen_launch::data_mover::{
+    DataMoveOptions, DataMoveRequest, move_data_for_restart, restart_to_move,
+};
+use fuzen_launch::deelevate::{DeelevateOptions, DeelevateOutcome, try_deelevate_current_process};
+use fuzen_launch::meta::{DataLocationKind, InstallStatus};
 use hodoku_core::browse::{
     self, BrowseArchiveInfo, DirectoryListing, FsPlace, InspectOutcome, ViewTempSession,
 };
@@ -25,7 +30,7 @@ use hodoku_core::queue::{
 };
 use hodoku_core::room::SystemDisks;
 use hodoku_core::session_passwords::SessionPasswords;
-use hodoku_core::settings::{AttentionMode, Settings, SettingsStore};
+use hodoku_core::settings::{AttentionMode, Settings, SettingsStore, UpdateMode as CoreUpdateMode};
 use hodoku_core::taskbar::{self, TaskbarProgress};
 use hodoku_core::unpack::{
     ArchiveEntry, ArchiveSet, ConflictResolution, UnpackPlace, UnpackProblem,
@@ -40,6 +45,9 @@ use tauri::window::{ProgressBarState, ProgressBarStatus};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, UserAttentionType, WebviewWindow};
 use tauri_plugin_fuzen_notifications::{
     AppIdentity, FuzenNotificationsExt, NotificationInput, NotificationTone, OVERLAY_LABEL,
+};
+use tauri_plugin_fuzen_updater::{
+    UpdateMode as PluginUpdateMode, handle_startup_args, restore_window_after_update,
 };
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
@@ -164,7 +172,11 @@ fn progress_bar_state(progress: TaskbarProgress) -> ProgressBarState {
 struct AppInfo {
     version: String,
     portable: bool,
+    install_status: InstallStatus,
+    data_location: DataLocationKind,
     data_folder: String,
+    other_data_folder: String,
+    can_use_local_data: bool,
     passwords_file: String,
     backdrop_support: appearance::BackdropSupport,
 }
@@ -628,13 +640,56 @@ fn app_info(
     state: State<'_, Arc<AppState>>,
     backdrop: State<'_, appearance::BackdropState>,
 ) -> AppInfo {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+        .unwrap_or_else(|| state.data_folder.clone());
+    let default_app_data = app
+        .path()
+        .app_local_data_dir()
+        .unwrap_or_else(|_| state.data_folder.clone());
+    let resolved = data_folder::resolve_data_location(&exe_dir, &default_app_data, &[]);
+    let is_local = data_folder::portable_folder().is_some()
+        || resolved.data_location == DataLocationKind::Local;
     AppInfo {
         version: app.package_info().version.to_string(),
-        portable: data_folder::portable_folder().is_some(),
+        portable: resolved.install_status == InstallStatus::Portable || is_local,
+        install_status: resolved.install_status,
+        data_location: if is_local {
+            DataLocationKind::Local
+        } else {
+            DataLocationKind::AppData
+        },
         data_folder: state.data_folder.display().to_string(),
+        other_data_folder: if is_local {
+            default_app_data.display().to_string()
+        } else {
+            exe_dir
+                .join(data_folder::PORTABLE_DATA_FOLDER)
+                .display()
+                .to_string()
+        },
+        can_use_local_data: resolved.can_use_local_data,
         passwords_file: state.passwords.path().display().to_string(),
         backdrop_support: backdrop.support(),
     }
+}
+
+#[tauri::command]
+fn move_data_location(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    to_local: bool,
+) -> Result<(), String> {
+    if !cfg!(debug_assertions) {
+        state.queue.shut_down();
+        state.session_passwords.clear_and_zeroize();
+        state.browse_temp.cleanup();
+        restart_to_move(to_local, &[]).map_err(|e| e.to_string())?;
+        app.exit(0);
+        return Ok(());
+    }
+    Err("Moving data beside the app is disabled in development builds.".to_owned())
 }
 
 #[tauri::command]
@@ -1269,6 +1324,15 @@ fn open_passwords_folder(app: AppHandle, state: State<'_, Arc<AppState>>) -> Res
     }
 }
 
+fn map_update_mode(mode: CoreUpdateMode) -> PluginUpdateMode {
+    match mode {
+        CoreUpdateMode::Manual => PluginUpdateMode::Manual,
+        CoreUpdateMode::Notify => PluginUpdateMode::Notify,
+        CoreUpdateMode::Download => PluginUpdateMode::Download,
+        CoreUpdateMode::Auto => PluginUpdateMode::Auto,
+    }
+}
+
 fn configure_portable_if_marked(context: &mut tauri::Context) {
     if cfg!(debug_assertions) {
         return;
@@ -1276,6 +1340,9 @@ fn configure_portable_if_marked(context: &mut tauri::Context) {
     let Some(exe) = std::env::current_exe().ok() else {
         return;
     };
+    if let Some(dir) = exe.parent() {
+        let _ = data_folder::migrate_legacy_portable_markers(dir);
+    }
     let Some(folder) = data_folder::portable_folder_of(&exe) else {
         return;
     };
@@ -1287,10 +1354,8 @@ fn configure_portable_if_marked(context: &mut tauri::Context) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let mut context = tauri::generate_context!();
-    configure_portable_if_marked(&mut context);
-
-    let initial_intent = args::parse_args(std::env::args().skip(1));
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let initial_intent = args::parse_args(raw_args.iter().map(String::as_str));
     if matches!(initial_intent, LaunchIntent::QuitForPublish { .. }) {
         return;
     }
@@ -1301,11 +1366,53 @@ pub fn run() {
         return;
     }
 
+    let deelevate_options = DeelevateOptions::new()
+        .with_opt_out_flag("--quit-for-publish=")
+        .with_opt_out_flag("--remove-handlers");
+    if matches!(
+        try_deelevate_current_process(&deelevate_options),
+        DeelevateOutcome::Relaunched
+    ) {
+        return;
+    }
+
+    if !cfg!(debug_assertions)
+        && let Some(move_request) = DataMoveRequest::parse_args(&raw_args)
+        && let Ok(exe) = std::env::current_exe()
+        && let Some(app_root) = exe.parent()
+    {
+        let app_data_dir = fuzen_launch::meta::local_app_data_dir()
+            .ok()
+            .map(|d| d.join("Hodoku"))
+            .unwrap_or_else(|| app_root.join(data_folder::PORTABLE_DATA_FOLDER));
+        let _ = move_data_for_restart(
+            app_root,
+            &app_data_dir,
+            move_request,
+            &DataMoveOptions::default(),
+        );
+    }
+
+    let startup_args = handle_startup_args();
+
+    let mut context = tauri::generate_context!();
+    configure_portable_if_marked(&mut context);
+
     let startup_intents = Arc::new(Mutex::new(StartupIntentBuffer::default()));
     let startup_intents_cb = Arc::clone(&startup_intents);
     let startup_intents_setup = Arc::clone(&startup_intents);
 
-    tauri::Builder::default()
+    let shared_state_for_updater: Arc<Mutex<Option<Arc<AppState>>>> = Arc::new(Mutex::new(None));
+    let busy_state_ref = Arc::clone(&shared_state_for_updater);
+    let exit_state_ref = Arc::clone(&shared_state_for_updater);
+    let restored_after_update = startup_args.restore_mode;
+
+    let initial_mode = data_folder::resolve(cfg!(debug_assertions), None)
+        .and_then(|dir| SettingsStore::open(dir.join("settings.json")).ok())
+        .map(|store| map_update_mode(store.get().update_mode))
+        .unwrap_or(PluginUpdateMode::Notify);
+
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(
             move |app, raw_args, _cwd| {
                 let intent = args::parse_args(raw_args.into_iter().skip(1));
@@ -1338,7 +1445,36 @@ pub fn run() {
                     icon_svg: Some(include_str!("../../public/favicon.svg").to_owned()),
                 })
                 .build(),
-        )
+        );
+
+    let updater_builder = tauri_plugin_fuzen_updater::Builder::new()
+        .companion_paths(["cli", "resources"])
+        .initial_mode(initial_mode)
+        .is_busy(move || {
+            let guard = busy_state_ref
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard.as_ref().is_some_and(|st| {
+                st.queue
+                    .snapshot()
+                    .jobs
+                    .iter()
+                    .any(|job| !job.status.is_terminal())
+            })
+        })
+        .on_before_exit(move || {
+            let guard = exit_state_ref
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(st) = guard.as_ref() {
+                st.queue.shut_down();
+                st.session_passwords.clear_and_zeroize();
+                st.browse_temp.cleanup();
+            }
+        });
+
+    updater_builder
+        .register(builder)
         .setup(move |app| {
             let window = app
                 .get_webview_window("main")
@@ -1417,9 +1553,23 @@ pub fn run() {
                 pending_browse: Mutex::new(None),
             });
             app.manage(Arc::clone(&state));
+            *shared_state_for_updater
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::clone(&state));
 
-            // Kick off initial work and drain any concurrent cold-launch intents that arrived early.
-            handle_intent(app.handle(), &state, initial_intent.clone());
+            let silent_update_restore = restored_after_update.defers_whats_new()
+                && restore_window_after_update(&window).unwrap_or(false);
+            if !silent_update_restore {
+                // Kick off initial work and drain any concurrent cold-launch intents that arrived early.
+                handle_intent(app.handle(), &state, initial_intent.clone());
+            } else {
+                let mut vis = state
+                    .visibility
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                vis.policy.mark_shown(Instant::now());
+                vis.ui_ready = true;
+            }
             let buffered_intents = startup_intents_setup
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1470,6 +1620,7 @@ pub fn run() {
             open_path,
             open_data_folder,
             open_passwords_folder,
+            move_data_location,
         ])
         .build(context)
         .expect("error while building Hodoku")

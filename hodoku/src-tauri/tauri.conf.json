@@ -60,5 +60,14 @@
         "type": "downloadBootstrapper"
       }
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU4QTQ0RTcyRENGMzk4OUMKUldTY21QUGNjazZrV0hWN01mL2NSL2VHZG92NHp2RElCOHQvS2FqNmVUdllaaGNNYkVTbU15azUK",
+      "endpoints": [
+        "https://github.com/Fuzen777/Hodoku/releases/latest/download/latest.json"
+      ],
+      "requireSignedVersion": true
+    }
   }
 }
