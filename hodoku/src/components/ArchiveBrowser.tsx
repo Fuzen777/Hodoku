@@ -38,6 +38,7 @@ import {
   breadcrumbsFor,
   buildArchiveFolderTree,
   buildBrowserRows,
+  computeListColumns,
   computeSelectionSummary,
   fileTypeInfo,
   groupRowsByType,
@@ -301,7 +302,28 @@ export function ArchiveBrowser({
   const lastTargetSeqRef = useRef<number | null>(null);
   const selectAllRef = useRef<HTMLInputElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const centerPaneRef = useRef<HTMLDivElement | null>(null);
+  const [paneWidth, setPaneWidth] = useState<number | null>(null);
   const initializedRef = useRef(false);
+
+  useEffect(() => {
+    const el = centerPaneRef.current;
+    if (!el) return;
+    const measure = (width: number) => {
+      if (width > 0) {
+        setPaneWidth(width);
+      }
+    };
+    measure(el.getBoundingClientRect().width);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        measure(entry.contentRect.width);
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const pushHistory = useCallback((entry: HistoryEntry) => {
     setHistory((prev) => {
@@ -964,10 +986,10 @@ export function ArchiveBrowser({
     );
   };
 
-  const gridTemplate =
-    mode === "archive"
-      ? "grid-cols-[28px_minmax(0,1fr)_120px_90px_90px_32px]"
-      : "grid-cols-[28px_minmax(0,1fr)_130px_96px_138px_32px]";
+  const listColumns = useMemo(
+    () => computeListColumns(paneWidth, mode === "archive" ? "archive" : "folder"),
+    [mode, paneWidth],
+  );
 
   const renderListRow = (row: UnifiedRow) => {
     const isSelected = selectedPaths.has(row.key);
@@ -978,7 +1000,8 @@ export function ArchiveBrowser({
         onClick={(event) => handleRowClick(row, event)}
         onDoubleClick={() => handleRowDoubleClick(row)}
         onContextMenu={(event) => handleRowContextMenu(row, event)}
-        className={`grid ${gridTemplate} items-center gap-2 px-3 py-1.5 text-[13px] transition-colors select-none cursor-default ${
+        style={{ gridTemplateColumns: listColumns.gridTemplateColumns }}
+        className={`grid items-center gap-2 px-3 py-1.5 text-[13px] transition-colors select-none cursor-default ${
           isSelected ? "bg-active-fill" : "hover:bg-control"
         }`}
       >
@@ -1027,47 +1050,54 @@ export function ArchiveBrowser({
           )}
         </div>
 
-        <span className="truncate text-xs text-fg-secondary">{row.typeLabel}</span>
+        {listColumns.showType && (
+          <span className="truncate text-xs text-fg-secondary">{row.typeLabel}</span>
+        )}
 
-        <span className="text-right text-xs text-fg-muted tabular-nums whitespace-nowrap">
-          {row.isDir
-            ? mode === "archive"
-              ? strings.browse.itemCount(row.fileCount)
-              : "—"
-            : formatBytes(row.size)}
-        </span>
-
-        {mode === "archive" ? (
+        {listColumns.showSize && (
           <span className="text-right text-xs text-fg-muted tabular-nums whitespace-nowrap">
-            {row.packedSize !== null ? formatBytes(row.packedSize) : "—"}
-          </span>
-        ) : (
-          <span className="text-right text-xs text-fg-muted tabular-nums whitespace-nowrap">
-            {formatDateTime(row.modifiedMs)}
+            {row.isDir
+              ? mode === "archive"
+                ? strings.browse.itemCount(row.fileCount)
+                : "—"
+              : formatBytes(row.size)}
           </span>
         )}
 
-        <div className="flex items-center justify-end">
-          {mode === "archive" && !row.isDir && !row.isSymlink && row.archiveRow && (
-            <button
-              type="button"
-              aria-label={`${strings.browse.openFile}: ${row.name}`}
-              data-tooltip={strings.browse.openFile}
-              disabled={isOpening}
-              onClick={(event) => {
-                event.stopPropagation();
-                void handleOpenFile(row.archiveRow!);
-              }}
-              className="inline-flex size-6 items-center justify-center rounded-[5px] text-fg-muted hover:text-fg hover:bg-control-hover cursor-pointer disabled:cursor-wait"
-            >
-              {isOpening ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <ExternalLink className="size-3.5" />
-              )}
-            </button>
-          )}
-        </div>
+        {listColumns.showExtra &&
+          (mode === "archive" ? (
+            <span className="text-right text-xs text-fg-muted tabular-nums whitespace-nowrap">
+              {row.packedSize !== null ? formatBytes(row.packedSize) : "—"}
+            </span>
+          ) : (
+            <span className="text-right text-xs text-fg-muted tabular-nums whitespace-nowrap">
+              {formatDateTime(row.modifiedMs)}
+            </span>
+          ))}
+
+        {listColumns.showAction && (
+          <div className="flex items-center justify-end">
+            {mode === "archive" && !row.isDir && !row.isSymlink && row.archiveRow && (
+              <button
+                type="button"
+                aria-label={`${strings.browse.openFile}: ${row.name}`}
+                data-tooltip={strings.browse.openFile}
+                disabled={isOpening}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void handleOpenFile(row.archiveRow!);
+                }}
+                className="inline-flex size-6 items-center justify-center rounded-[5px] text-fg-muted hover:text-fg hover:bg-control-hover cursor-pointer disabled:cursor-wait"
+              >
+                {isOpening ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <ExternalLink className="size-3.5" />
+                )}
+              </button>
+            )}
+          </div>
+        )}
       </li>
     );
   };
@@ -1422,7 +1452,8 @@ export function ArchiveBrowser({
         {/* List column headers */}
         {prefs.viewMode === "list" && (
           <div
-            className={`grid ${gridTemplate} shrink-0 items-center gap-2 border-b border-line-soft bg-control px-3 py-1.5 text-xs font-medium text-fg-secondary select-none`}
+            style={{ gridTemplateColumns: listColumns.gridTemplateColumns }}
+            className="grid shrink-0 items-center gap-2 border-b border-line-soft bg-control px-3 py-1.5 text-xs font-medium text-fg-secondary select-none"
           >
             <label className="inline-flex items-center justify-center cursor-pointer">
               <input
@@ -1438,47 +1469,52 @@ export function ArchiveBrowser({
             <button
               type="button"
               onClick={() => handleSortClick("name")}
-              className="flex items-center gap-1 text-left hover:text-fg cursor-pointer"
+              className="flex min-w-0 items-center gap-1 text-left hover:text-fg cursor-pointer"
             >
-              <span>{strings.browse.colName}</span>
+              <span className="truncate">{strings.browse.colName}</span>
               {renderSortIcon("name")}
             </button>
-            <button
-              type="button"
-              onClick={() => handleSortClick("type")}
-              className="flex items-center gap-1 text-left hover:text-fg cursor-pointer"
-            >
-              <span>{strings.browse.colType}</span>
-              {renderSortIcon("type")}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSortClick("size")}
-              className="flex items-center justify-end gap-1 hover:text-fg cursor-pointer"
-            >
-              {renderSortIcon("size")}
-              <span>{strings.browse.colSize}</span>
-            </button>
-            {mode === "archive" ? (
+            {listColumns.showType && (
               <button
                 type="button"
-                onClick={() => handleSortClick("packed")}
-                className="flex items-center justify-end gap-1 hover:text-fg cursor-pointer"
+                onClick={() => handleSortClick("type")}
+                className="flex min-w-0 items-center gap-1 text-left hover:text-fg cursor-pointer"
               >
-                {renderSortIcon("packed")}
-                <span>{strings.browse.colPacked}</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => handleSortClick("modified")}
-                className="flex items-center justify-end gap-1 hover:text-fg cursor-pointer"
-              >
-                {renderSortIcon("modified")}
-                <span>{strings.browse.colModified}</span>
+                <span className="truncate">{strings.browse.colType}</span>
+                {renderSortIcon("type")}
               </button>
             )}
-            <span />
+            {listColumns.showSize && (
+              <button
+                type="button"
+                onClick={() => handleSortClick("size")}
+                className="flex items-center justify-end gap-1 hover:text-fg cursor-pointer"
+              >
+                {renderSortIcon("size")}
+                <span>{strings.browse.colSize}</span>
+              </button>
+            )}
+            {listColumns.showExtra &&
+              (mode === "archive" ? (
+                <button
+                  type="button"
+                  onClick={() => handleSortClick("packed")}
+                  className="flex items-center justify-end gap-1 hover:text-fg cursor-pointer"
+                >
+                  {renderSortIcon("packed")}
+                  <span>{strings.browse.colPacked}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleSortClick("modified")}
+                  className="flex items-center justify-end gap-1 hover:text-fg cursor-pointer"
+                >
+                  {renderSortIcon("modified")}
+                  <span>{strings.browse.colModified}</span>
+                </button>
+              ))}
+            {listColumns.showAction && <span />}
           </div>
         )}
 
@@ -1770,7 +1806,10 @@ export function ArchiveBrowser({
           />
         )}
 
-        <div className="flex flex-1 min-w-0 min-h-0 flex-col bg-page overflow-hidden">
+        <div
+          ref={centerPaneRef}
+          className="flex flex-1 min-w-0 min-h-0 flex-col bg-page overflow-hidden"
+        >
           {renderMainContent()}
         </div>
 

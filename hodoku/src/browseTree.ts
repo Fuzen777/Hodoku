@@ -554,3 +554,40 @@ export function computeSelectionSummary(
     totalBytes,
   };
 }
+
+export interface ListColumnsLayout {
+  showType: boolean;
+  showSize: boolean;
+  showExtra: boolean; // Packed (archive) or Modified (folder)
+  showAction: boolean; // Trailing open-file action button (archive only)
+  gridTemplateColumns: string;
+}
+
+export const LIST_COL_HIDE_EXTRA_BELOW = 560;
+export const LIST_COL_HIDE_TYPE_BELOW = 450;
+export const LIST_COL_HIDE_SIZE_BELOW = 340;
+
+export function computeListColumns(
+  paneWidth: number | null,
+  mode: "archive" | "folder",
+): ListColumnsLayout {
+  const width = paneWidth ?? Number.POSITIVE_INFINITY;
+  const showExtra = width >= LIST_COL_HIDE_EXTRA_BELOW;
+  const showType = width >= LIST_COL_HIDE_TYPE_BELOW;
+  const showSize = width >= LIST_COL_HIDE_SIZE_BELOW;
+  const showAction = mode === "archive";
+
+  const tracks = ["28px", "minmax(0, 1fr)"];
+  if (showType) tracks.push(mode === "archive" ? "104px" : "116px");
+  if (showSize) tracks.push(mode === "archive" ? "80px" : "84px");
+  if (showExtra) tracks.push(mode === "archive" ? "80px" : "126px");
+  if (showAction) tracks.push("32px");
+
+  return {
+    showType,
+    showSize,
+    showExtra,
+    showAction,
+    gridTemplateColumns: tracks.join(" "),
+  };
+}

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ContextMenuProvider } from "@fuzen/ui/react";
 import { describe, expect, it, vi } from "vitest";
 import { ArchiveBrowser } from "./ArchiveBrowser";
@@ -371,5 +371,73 @@ describe("ArchiveBrowser", () => {
       "smart",
       false,
     );
+  });
+
+  it("progressively hides secondary list columns when the center pane narrows", async () => {
+    let observerCallback: ResizeObserverCallback | null = null;
+    class MockResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        observerCallback = cb;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
+
+    const emitWidth = (width: number) => {
+      act(() => {
+        observerCallback?.(
+          [{ contentRect: { width } } as ResizeObserverEntry],
+          {} as ResizeObserver,
+        );
+      });
+    };
+
+    try {
+      renderWithMenu(
+        <ArchiveBrowser
+          target={{ path: "D:\\Archives\\Album.zip", seq: 1 }}
+          defaultPlace="smart"
+          defaultDelete={false}
+          onBrowseArchive={async () => SAMPLE_ARCHIVE}
+          onOpenEntry={async () => ({ kind: "opened", path: "", unlocked: true })}
+          onExtractSelected={async () => 1}
+          onExtractAll={vi.fn(async () => {})}
+          onPickArchive={async () => null}
+          onPickFolder={async () => null}
+          onChooseAnother={vi.fn()}
+          onErrorToast={vi.fn()}
+        />,
+      );
+
+      await screen.findByText("cover.png");
+      emitWidth(700);
+      expect(screen.getByRole("button", { name: "Name" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Type" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Size" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Packed" })).toBeInTheDocument();
+
+      emitWidth(500);
+      expect(screen.queryByRole("button", { name: "Packed" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Type" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Size" })).toBeInTheDocument();
+
+      emitWidth(400);
+      expect(screen.queryByRole("button", { name: "Type" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Size" })).toBeInTheDocument();
+
+      emitWidth(300);
+      expect(screen.queryByRole("button", { name: "Size" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Name" })).toBeInTheDocument();
+
+      // Header and row grid templates stay aligned.
+      const list = screen.getByRole("list");
+      const firstRow = within(list).getAllByRole("listitem")[0];
+      const headerRow = screen.getByRole("button", { name: "Name" }).parentElement!;
+      expect(headerRow.style.gridTemplateColumns).toBe(firstRow.style.gridTemplateColumns);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

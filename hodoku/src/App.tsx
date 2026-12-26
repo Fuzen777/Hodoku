@@ -703,7 +703,7 @@ function HodokuApp() {
         appName={strings.appName}
         appIcon={<img src="/favicon.svg" alt="" className="size-10 rounded-[8px]" />}
         repoUrl="https://github.com/Fuzen777/Hodoku"
-        currentVersion={appInfo?.version ?? "0.1.25"}
+        currentVersion={appInfo?.version ?? "0.1.26"}
         releases={[]}
         onOpenExternal={(url) => void openUrl(url)}
         onClose={() => setWhatsNewOpen(false)}
@@ -716,7 +716,7 @@ function HodokuApp() {
           appName={strings.appName}
           appIcon={<img src="/favicon.svg" alt="" className="size-10 rounded-[8px]" />}
           repoUrl="https://github.com/Fuzen777/Hodoku"
-          currentVersion={appInfo?.version ?? "0.1.25"}
+          currentVersion={appInfo?.version ?? "0.1.26"}
           releases={updater.offerReleases}
           offer={updater.offerState}
           onInstallUpdate={() => {

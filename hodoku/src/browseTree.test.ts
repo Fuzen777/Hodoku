@@ -3,6 +3,7 @@ import {
   breadcrumbsFor,
   buildArchiveFolderTree,
   buildBrowserRows,
+  computeListColumns,
   computeSelectionSummary,
   groupRowsByType,
   normalizeArchivePath,
@@ -113,5 +114,50 @@ describe("browseTree", () => {
       { label: "Archives", path: "D:\\Archives" },
       { label: "Anime", path: "D:\\Archives\\Anime" },
     ]);
+  });
+
+  it("hides secondary list columns progressively so Name retains readable space", () => {
+    expect(computeListColumns(null, "archive")).toEqual({
+      showType: true,
+      showSize: true,
+      showExtra: true,
+      showAction: true,
+      gridTemplateColumns: "28px minmax(0, 1fr) 104px 80px 80px 32px",
+    });
+    expect(computeListColumns(700, "folder")).toEqual({
+      showType: true,
+      showSize: true,
+      showExtra: true,
+      showAction: false,
+      gridTemplateColumns: "28px minmax(0, 1fr) 116px 84px 126px",
+    });
+    expect(computeListColumns(500, "archive")).toEqual({
+      showType: true,
+      showSize: true,
+      showExtra: false,
+      showAction: true,
+      gridTemplateColumns: "28px minmax(0, 1fr) 104px 80px 32px",
+    });
+    expect(computeListColumns(400, "folder")).toEqual({
+      showType: false,
+      showSize: true,
+      showExtra: false,
+      showAction: false,
+      gridTemplateColumns: "28px minmax(0, 1fr) 84px",
+    });
+    expect(computeListColumns(300, "archive")).toEqual({
+      showType: false,
+      showSize: false,
+      showExtra: false,
+      showAction: true,
+      gridTemplateColumns: "28px minmax(0, 1fr) 32px",
+    });
+    expect(computeListColumns(300, "folder")).toEqual({
+      showType: false,
+      showSize: false,
+      showExtra: false,
+      showAction: false,
+      gridTemplateColumns: "28px minmax(0, 1fr)",
+    });
   });
 });
