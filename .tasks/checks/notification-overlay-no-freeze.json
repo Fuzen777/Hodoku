@@ -2,8 +2,54 @@
   "schema_version": 1,
   "id": "notification-overlay-no-freeze",
   "title": "Notification Overlay No Freeze",
-  "steps": "1. Unfocus Hodoku and trigger an extraction error (05-EdgeCases\\Damaged.zip) or password prompt (02-Passwords\\PromptPw-Zip.zip). 2. Hover, dismiss, and click the floating desktop toast. 3. Quit Hodoku with a toast visible and confirm clean exit with no freeze or error.",
-  "expected": "Desktop notifications show, resize, dismiss, click, and clear on exit without freezing Hodoku or the overlay.",
+  "sections": {
+    "main": [
+      {
+        "header": "Toast Interactions",
+        "items": [
+          {
+            "id": "m-1",
+            "text": "Open Hodoku, unfocus the window, and trigger an extraction error using 05-EdgeCases\\Damaged.zip.",
+            "expected": "The floating desktop toast appears and sizes properly without freezing Hodoku or the overlay."
+          },
+          {
+            "id": "m-2",
+            "text": "Hover over the floating desktop toast, then click it.",
+            "expected": "Hover and click respond smoothly without freezing Hodoku or the overlay."
+          },
+          {
+            "id": "m-3",
+            "text": "Trigger another toast and dismiss it.",
+            "expected": "The toast dismisses cleanly without freezing Hodoku or the overlay."
+          }
+        ]
+      },
+      {
+        "header": "Exit Cleanup",
+        "items": [
+          {
+            "id": "m-4",
+            "text": "Trigger a toast and quit Hodoku while the toast is still visible.",
+            "expected": "The toast clears on exit and Hodoku closes cleanly with no freeze or error."
+          }
+        ]
+      }
+    ],
+    "sub": [
+      {
+        "header": "Secondary Trigger",
+        "items": [
+          {
+            "id": "s-1",
+            "text": "Repeat the hover, dismiss, click, and quit-while-visible checks after triggering a password prompt using 02-Passwords\\PromptPw-Zip.zip.",
+            "expected": "The notification shows, resizes, dismisses, clicks, and clears on exit without freezing Hodoku or the overlay."
+          }
+        ]
+      }
+    ]
+  },
+  "steps": "",
+  "expected": "",
   "tasks": [
     "HODO-025"
   ],
@@ -18,5 +64,5 @@
     }
   ],
   "created_at": "2026-12-25T23:23:23Z",
-  "updated_at": "2026-12-25T23:23:24Z"
+  "updated_at": "2026-12-26T01:11:58Z"
 }

@@ -2,8 +2,44 @@
   "schema_version": 1,
   "id": "notification-click-tab-redirect",
   "title": "Notification Click Tab Redirect",
-  "steps": "1. Switch Hodoku to Browse or Settings, then unfocus it. 2. Trigger an extraction failure (05-EdgeCases\\Damaged.zip) or password prompt (02-Passwords\\PromptPw-Zip.zip in Notify Only mode). 3. Click the desktop toast notification.",
-  "expected": "Hodoku focuses, switches automatically to the Extract tab, and stays open even for background right-click jobs.",
+  "sections": {
+    "main": [
+      {
+        "header": "Toast Click Redirect",
+        "items": [
+          {
+            "id": "m-1",
+            "text": "Open Hodoku, switch to the Browse or Settings tab, and unfocus the window. Trigger an extraction failure using 05-EdgeCases\\Damaged.zip.",
+            "expected": "A desktop toast notification appears for the extraction failure."
+          },
+          {
+            "id": "m-2",
+            "text": "Click the desktop toast notification.",
+            "expected": "Hodoku focuses and switches automatically to the Extract tab."
+          }
+        ]
+      }
+    ],
+    "sub": [
+      {
+        "header": "Other Triggers & Background Jobs",
+        "items": [
+          {
+            "id": "s-1",
+            "text": "With Hodoku on Browse or Settings and unfocused, trigger a password prompt using 02-Passwords\\PromptPw-Zip.zip in Notify Only mode, then click the desktop toast notification.",
+            "expected": "Hodoku focuses and switches automatically to the Extract tab."
+          },
+          {
+            "id": "s-2",
+            "text": "Trigger an extraction failure or password prompt from a background right-click job and click the desktop toast notification.",
+            "expected": "Hodoku focuses, switches to the Extract tab, and stays open after clicking the notification."
+          }
+        ]
+      }
+    ]
+  },
+  "steps": "",
+  "expected": "",
   "tasks": [
     "HODO-026"
   ],
@@ -18,5 +54,5 @@
     }
   ],
   "created_at": "2026-12-25T23:25:14Z",
-  "updated_at": "2026-12-25T23:25:29Z"
+  "updated_at": "2026-12-26T01:11:57Z"
 }

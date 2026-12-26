@@ -2,8 +2,59 @@
   "schema_version": 1,
   "id": "context-menu-explorer-and-rustyfiles",
   "title": "Context Menu Explorer and RustyFiles",
-  "steps": "1. Launch the installed (or portable with the Settings switch turned on) build of Hodoku once.\n2. In Windows 11 Explorer, right-click a `.zip`, `.7z`, or `.rar` file → **Show More Options** → open the **Hodoku** submenu.\n3. Confirm all 6 entries appear in order (`Extract Smart`, `Extract to Folder`, `Extract Here`, `Extract Smart & Delete`, `Extract to Folder & Delete`, `Extract Here & Delete`).\n4. Repeat in **RustyFiles** (right-click an archive and check the **Hodoku** submenu).\n5. Multi-select two archives (or two parts of a split archive such as `.part1.rar` and `.part2.rar`) and trigger **Extract Smart** — verify they gather into one queue (and split parts create only one job).\n6. Turn off **Show in Right-Click Menu** in Settings (or uninstall) and verify Hodoku's menu disappears while unrelated extensions remain intact.",
-  "expected": "A `Hodoku` submenu appears with all six entries (Extract Smart, Extract to Folder, Extract Here, and `& Delete` variants) on supported archives in both Windows 11 Explorer (under Show More Options) and RustyFiles. Multi-selecting archives or split parts enqueues one job per archive set. Toggling the Settings switch off or uninstalling removes only this copy's menu entries.",
+  "sections": {
+    "main": [
+      {
+        "header": "Explorer & RustyFiles Menus",
+        "items": [
+          {
+            "id": "m-1",
+            "text": "Launch the installed build of Hodoku once (or the portable build with Show in Right-Click Menu enabled in Settings). In Windows 11 Explorer, right-click a .zip, .7z, or .rar file, choose Show More Options, and open the Hodoku submenu.",
+            "expected": "A Hodoku submenu appears with all 6 entries in order: Extract Smart, Extract to Folder, Extract Here, Extract Smart & Delete, Extract to Folder & Delete, and Extract Here & Delete."
+          },
+          {
+            "id": "m-2",
+            "text": "In RustyFiles, right-click a supported archive (.zip, .7z, or .rar) and open the Hodoku submenu.",
+            "expected": "The same Hodoku submenu appears with all 6 entries in order."
+          }
+        ]
+      },
+      {
+        "header": "Multi-Select & Cleanup",
+        "items": [
+          {
+            "id": "m-3",
+            "text": "Multi-select two separate archives in Explorer or RustyFiles and trigger Extract Smart from the Hodoku submenu.",
+            "expected": "Both archives gather into one queue with one job per archive set."
+          },
+          {
+            "id": "m-4",
+            "text": "Turn off Show in Right-Click Menu in Settings (or uninstall this copy) and check the right-click context menu in Explorer.",
+            "expected": "Only this copy's Hodoku menu entries disappear while unrelated shell extensions remain intact."
+          }
+        ]
+      }
+    ],
+    "sub": [
+      {
+        "header": "Split Archives & File Types",
+        "items": [
+          {
+            "id": "s-1",
+            "text": "Multi-select two parts of a split archive (such as .part1.rar and .part2.rar) and trigger Extract Smart.",
+            "expected": "Both parts gather into the queue as a single job rather than creating separate jobs."
+          },
+          {
+            "id": "s-2",
+            "text": "Repeat the Windows 11 Explorer Show More Options check across .zip, .7z, and .rar files individually.",
+            "expected": "All three formats display the Hodoku submenu with all 6 entries in order."
+          }
+        ]
+      }
+    ]
+  },
+  "steps": "",
+  "expected": "",
   "tasks": [
     "HODO-004"
   ],
@@ -50,5 +101,5 @@
     }
   ],
   "created_at": "2026-12-25T04:06:24Z",
-  "updated_at": "2026-12-25T23:20:59Z"
+  "updated_at": "2026-12-26T01:11:57Z"
 }

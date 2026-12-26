@@ -5,7 +5,7 @@
   "title": "Foreground on Attention and Error Notifications",
   "description": "",
   "type": "feature",
-  "status": "review",
+  "status": "done",
   "priority": 5,
   "labels": [
     "agent-ready"
@@ -52,6 +52,6 @@
   "review_since": "2026-12-25T08:27:23Z",
   "changelog_entry": "**Attention & Error Notifications** - Adds configurable attention behavior (Notify Only, Show & Flash, or Bring to Front) and Fuzen-UI desktop notifications for extraction errors.",
   "created_at": "2026-12-25T05:58:57Z",
-  "updated_at": "2026-12-25T08:27:23Z",
-  "closed_at": null
+  "updated_at": "2026-12-25T20:40:56Z",
+  "closed_at": "2026-12-25T20:40:56Z"
 }

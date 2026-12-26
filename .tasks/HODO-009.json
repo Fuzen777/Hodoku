@@ -5,7 +5,7 @@
   "title": "Browse Inside Archives",
   "description": "## Goal\n\nSee what an archive holds without extracting it.\n\n## Behavior\n\n- Open an archive and look through its folders and files.\n- Extract only what is picked.\n\n## Out of Scope\n\nv1.\n\n## Notes\n\n- **Asked by Fuzen, as relayed by the project's assistant:** wanted after v1.\n- **Proposed by Claude, not confirmed:** extracting only what is picked.\n- Needs a grill before it is agent-ready.\n",
   "type": "feature",
-  "status": "review",
+  "status": "done",
   "priority": 5,
   "labels": [
     "later",
@@ -50,6 +50,6 @@
   "review_since": "2026-12-25T08:43:33Z",
   "changelog_entry": "**Archive Browser** - Inspect archive contents in Hodoku, open files with their default app, and extract only the files or folders you pick.",
   "created_at": "2026-12-24T23:07:10Z",
-  "updated_at": "2026-12-25T08:43:33Z",
-  "closed_at": null
+  "updated_at": "2026-12-25T20:32:12Z",
+  "closed_at": "2026-12-25T20:32:12Z"
 }

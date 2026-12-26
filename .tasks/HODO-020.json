@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "id": "HODO-020",
+  "aliases": [],
+  "title": "Check for RustyRAR parity",
+  "description": "",
+  "type": "feature",
+  "status": "done",
+  "priority": 5,
+  "labels": [
+    "later",
+    "design"
+  ],
+  "order": 14000.0,
+  "parent": null,
+  "blocked_by": [],
+  "comments": [
+    {
+      "id": "01700bd5-9814-451e-96a1-2f2daf952c53",
+      "author": "Antigravity",
+      "author_type": "agent",
+      "body": "## Parity Audit Completed (2026-12-25)\n\n- **Already shipped or tracked**: Multi-format support (`ZIP`/`RAR`/`7z`/`tar`/`zst`/`ISO`/`CAB`), Shift-JIS decoding, shared passwords, pause/resume/cancel, taskbar progress, Explorer/RustyFiles context menu (`HODO-004`, `HODO-005`), Zip-Slip sanitization, parallel extraction (`HODO-011`, `HODO-022`), Explorer-style Browse UI with packed/ratio/details (`HODO-019`), Create Archives (`HODO-010`), and Change Archives (`HODO-012`).\n- **Split remaining gaps into separate Pending tasks** (per user confirmation):\n  1. Archive Integrity Test (`Test Archive`)\n  2. Drag-Out Extraction from Browse\n  3. Quick Look File Preview in Browse\n- Closing `HODO-020` as a completed design/parity audit (`include_in_changelog: false`).",
+      "created_at": "2026-12-25T23:00:59Z",
+      "updated_at": "2026-12-25T23:00:59Z"
+    }
+  ],
+  "template": "feature",
+  "include_in_changelog": false,
+  "created_at": "2026-12-25T20:27:46Z",
+  "updated_at": "2026-12-25T23:00:59Z",
+  "closed_at": "2026-12-25T23:00:59Z"
+}
