@@ -224,6 +224,11 @@ enum OpenEntryResponse {
         unlocked: bool,
     },
     #[serde(rename_all = "camelCase")]
+    NestedArchive {
+        path: String,
+        unlocked: bool,
+    },
+    #[serde(rename_all = "camelCase")]
     NeedsPassword {
         wrong_attempt: bool,
     },
@@ -1309,6 +1314,12 @@ async fn open_archive_entry(
                     }
                 }
                 let opened_path = opened.path.display().to_string();
+                if is_supported_archive_path(&opened.path) {
+                    return Ok(OpenEntryResponse::NestedArchive {
+                        path: opened_path,
+                        unlocked,
+                    });
+                }
                 app_handle
                     .opener()
                     .open_path(&opened_path, None::<&str>)

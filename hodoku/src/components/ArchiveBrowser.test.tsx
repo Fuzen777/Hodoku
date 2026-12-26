@@ -515,4 +515,142 @@ describe("ArchiveBrowser", () => {
     await screen.findByText("cover.png");
     expect(onBrowseArchive).toHaveBeenCalledWith("D:\\Archives\\Album.zip", undefined, undefined);
   });
+
+  it("browses nested archives inline with virtual breadcrumb, outer folder extraction defaults, and Up return", async () => {
+    const nestedTempPath =
+      "C:\\Users\\Demo\\AppData\\Local\\Temp\\hodoku-view-123\\files\\abc\\Nested.zip";
+    const outerArchive: BrowseArchiveResponse = {
+      kind: "opened",
+      archivePath: "D:\\Archives\\ClutterAndNested.zip",
+      name: "ClutterAndNested.zip",
+      stem: "ClutterAndNested",
+      format: "ZIP",
+      folder: "D:\\Archives",
+      partsCount: 1,
+      sizeBytes: 2048,
+      hasEncrypted: false,
+      unlocked: true,
+      totalFiles: 2,
+      totalBytes: 512,
+      entries: [
+        {
+          index: 0,
+          path: "sub/Nested.zip",
+          size: 400,
+          isDir: false,
+          isSymlink: false,
+          encrypted: false,
+        },
+        {
+          index: 1,
+          path: "note.txt",
+          size: 112,
+          isDir: false,
+          isSymlink: false,
+          encrypted: false,
+        },
+      ],
+    };
+    const innerArchive: BrowseArchiveResponse = {
+      kind: "opened",
+      archivePath: nestedTempPath,
+      name: "Nested.zip",
+      stem: "Nested",
+      format: "ZIP",
+      folder: "C:\\Users\\Demo\\AppData\\Local\\Temp\\hodoku-view-123\\files\\abc",
+      partsCount: 1,
+      sizeBytes: 400,
+      hasEncrypted: false,
+      unlocked: true,
+      totalFiles: 1,
+      totalBytes: 24,
+      entries: [
+        {
+          index: 0,
+          path: "inside.txt",
+          size: 24,
+          isDir: false,
+          isSymlink: false,
+          encrypted: false,
+        },
+      ],
+    };
+
+    const onBrowseArchive = vi.fn(async (path: string) =>
+      path === nestedTempPath ? innerArchive : outerArchive,
+    );
+    const onOpenEntry = vi.fn(
+      async (): Promise<OpenEntryResponse> => ({
+        kind: "nestedArchive",
+        path: nestedTempPath,
+        unlocked: true,
+      }),
+    );
+    const onExtractSelected = vi.fn(async () => 7);
+    const onExtractAll = vi.fn(async () => {});
+
+    renderWithMenu(
+      <ArchiveBrowser
+        target={{ path: "D:\\Archives\\ClutterAndNested.zip", seq: 1 }}
+        defaultPlace="smart"
+        defaultDelete={true}
+        onBrowseArchive={onBrowseArchive}
+        onOpenEntry={onOpenEntry}
+        onExtractSelected={onExtractSelected}
+        onExtractAll={onExtractAll}
+        onPickArchive={async () => null}
+        onPickFolder={async () => null}
+        onChooseAnother={vi.fn()}
+        onErrorToast={vi.fn()}
+      />,
+    );
+
+    const list = await screen.findByRole("list");
+    fireEvent.doubleClick(within(list).getByText("sub"));
+    await within(list).findByText("Nested.zip");
+    fireEvent.doubleClick(within(list).getByText("Nested.zip"));
+
+    await screen.findByText("inside.txt");
+
+    // Virtual breadcrumb anchors at outer archive path and never leaks %TEMP% / hodoku-view.
+    const breadcrumb = screen.getByRole("navigation", { name: "Browse Path" });
+    expect(within(breadcrumb).getByText("D:\\")).toBeInTheDocument();
+    expect(within(breadcrumb).getByText("Archives")).toBeInTheDocument();
+    expect(within(breadcrumb).getByText("ClutterAndNested.zip")).toBeInTheDocument();
+    expect(within(breadcrumb).getByText("sub")).toBeInTheDocument();
+    expect(within(breadcrumb).getByText("Nested.zip")).toBeInTheDocument();
+    expect(breadcrumb.textContent).not.toMatch(/temp|hodoku-view/i);
+
+    // Extract Selected Here targets outer archive's real disk folder.
+    fireEvent.click(screen.getByLabelText("Select inside.txt"));
+    fireEvent.click(screen.getByRole("button", { name: "Extract Selected Here" }));
+    await waitFor(() => {
+      expect(onExtractSelected).toHaveBeenCalledWith(
+        nestedTempPath,
+        ["inside.txt"],
+        null,
+        "D:\\Archives",
+      );
+    });
+
+    // Extract All hides Delete Archive After Extracting and defaults output to outer folder.
+    fireEvent.click(screen.getByRole("button", { name: "Extract All" }));
+    expect(
+      screen.queryByRole("checkbox", { name: /Delete Archive After Extracting/i }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Extract" }));
+    expect(onExtractAll).toHaveBeenCalledWith(
+      nestedTempPath,
+      "smart",
+      false,
+      "D:\\Archives",
+    );
+
+    // Up returns cleanly to ClutterAndNested.zip inside `sub`.
+    fireEvent.click(screen.getByRole("button", { name: "Up One Level" }));
+    await screen.findByText("Nested.zip");
+    expect(within(breadcrumb).queryByText("Nested.zip")).not.toBeInTheDocument();
+    expect(within(breadcrumb).getByText("ClutterAndNested.zip")).toBeInTheDocument();
+    expect(within(breadcrumb).getByText("sub")).toBeInTheDocument();
+  });
 });

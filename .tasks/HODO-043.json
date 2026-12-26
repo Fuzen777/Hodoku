@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "id": "HODO-043",
+  "aliases": [],
+  "title": "Browse Nested Archives Inline Without Exposing Temp Path",
+  "description": "## Steps to Reproduce\n\nOpened D:\\Dev\\hodoku\\test-ground\\05-EdgeCases\\ClutterAndNested.zip with browse, then opened Nested.zip from here. Navbar went to what the screenshot shows.\n\n## Expected\n\n## Actual\n",
+  "type": "bug",
+  "status": "review",
+  "priority": 5,
+  "labels": [
+    "agent-ready"
+  ],
+  "order": 36000.0,
+  "parent": null,
+  "blocked_by": [],
+  "comments": [
+    {
+      "id": "15a02d64-02d1-40fd-a3bd-12d114de8bbf",
+      "author": "Gemini",
+      "author_type": "agent",
+      "body": "## Design Decisions (2026-12-26)\n\n1. **First-class inline nested browsing**: Double-clicking a supported archive entry (e.g. `Nested.zip`) inside Browse intercepts it inline instead of handing it to the OS (`opener().open_path`), extracts it into Hodoku's session temp workspace (`browse_temp`), and pushes it onto a nested archive stack (supporting arbitrary nesting depth).\n2. **Virtual breadcrumb & navigation**: Render a clean virtual breadcrumb anchored at the outer archive's real disk path (e.g. `D:\\...\\ClutterAndNested.zip › Nested.zip › ...`) — never expose `%TEMP%\\hodoku-view-*` in the breadcrumb, title, or history. **Up** / **Back** pops cleanly back to the outer archive (and navigating back to a real disk folder clears the stack).\n3. **Extraction defaults**: **Extract Here**, **Extract Selected**, and **Extract All** invoked from inside a nested archive default their destination to the *outermost* real archive's parent folder on disk (never the `%TEMP%` staging directory).\n4. **Delete Archive After Extracting**: Hide or disable **Delete Archive After Extracting** in the **Extract All** drawer whenever browsing a nested archive, since only the outer archive sits on disk.\n\n**Current state**: `open_archive_entry` in `hodoku/src-tauri/src/browse.rs` extracts any clicked archive entry to `%TEMP%\\hodoku-view-<pid>\\files\\<hash>\\<name>` and calls `opener().open_path(...)`, which relaunches Hodoku on the temp file, showing the `%TEMP%` path in the breadcrumb and targeting `%TEMP%` for extraction.\n\n**Assumed, not discussed**: Clean up extracted nested archive temp files with the existing `browse_temp` session cleanup; password prompts inside a nested archive reuse the existing session/remembered password flow independently of the outer archive.\n\n**Effort (`m`)**: Touches backend temp-extraction/inspect support (`browse.rs`) plus nested archive stack, virtual breadcrumb, history, and extraction-destination handling in `ArchiveBrowser.tsx` and unit tests.",
+      "created_at": "2026-12-26T14:41:11Z",
+      "updated_at": "2026-12-26T14:41:11Z"
+    },
+    {
+      "id": "d8b19b9b-493f-460b-974b-6a45832d8c76",
+      "author": "Gemini",
+      "author_type": "agent",
+      "body": "## Implementation Summary (2026-12-26)\n\n- **Changes**:\n  - Added `OpenEntryResponse::NestedArchive` in `hodoku/src-tauri/src/lib.rs` so supported archive entries extracted by `open_archive_entry` are returned for inline browsing instead of bouncing through Windows `opener().open_path`.\n  - Added `isNestedArchiveName` in `hodoku/src/browseTree.ts` and a `NestedArchiveFrame` stack in `ArchiveBrowser.tsx` supporting arbitrary nesting depth, virtual breadcrumbs anchored at the outermost real disk path (never exposing `%TEMP%` or `hodoku-view-*`), **Up / Back** return to the parent archive & folder, `Browse Contents` affordances in row actions and Details pane, extraction defaults targeting the outermost real archive's folder, and **Delete Archive After Extracting** hidden for nested archives.\n  - Added `browse::tests::extracts_and_inspects_nested_archive_inline` and an end-to-end Vitest test in `ArchiveBrowser.test.tsx`. Updated `FEATURES.md` and bumped patch version `0.1.27` → `0.1.28`.\n- **Verification**: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (88 core + 3 desktop + 1 CLI), `npm run check` (tsc + eslint + 37 vitest), and `npm run build` all passed. Manual check linked in Review.",
+      "created_at": "2026-12-26T15:09:22Z",
+      "updated_at": "2026-12-26T15:09:22Z"
+    }
+  ],
+  "effort": "m",
+  "template": "bug",
+  "review_since": "2026-12-26T15:09:22Z",
+  "changelog_entry": "**Inline Nested Archive Browsing** - Open archives inside archives directly in Browse with clean virtual breadcrumbs, Back/Up navigation, and extraction targeting the outer archive's real folder.",
+  "changelog_icon": "folder-tree",
+  "files": [
+    {
+      "path": ".tasks/files/HODO-043/Screenshot 2026-12-26 140059.png"
+    }
+  ],
+  "created_at": "2026-12-26T13:01:03Z",
+  "updated_at": "2026-12-26T15:09:22Z",
+  "closed_at": null
+}

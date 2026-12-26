@@ -1,4 +1,4 @@
-import { ExternalLink, FolderOpen, KeyRound } from "lucide-react";
+import { ExternalLink, FolderOpen, FolderSearch, KeyRound } from "lucide-react";
 import { formatBytes, formatDateTime, formatRatio } from "../../format";
 import { strings } from "../../strings";
 import type { BrowseArchiveInfo, UnpackPlace } from "../../types";
@@ -165,8 +165,17 @@ export function BrowseDetailsPane({
               )}
               {!inFolderMode && !selectedItem.isDir && !selectedItem.isSymlink && onOpenSelected && (
                 <Button variant="secondary" size="sm" onClick={onOpenSelected}>
-                  <ExternalLink className="size-3.5" />
-                  {strings.browse.openFile}
+                  {selectedItem.isArchive ? (
+                    <>
+                      <FolderSearch className="size-3.5" />
+                      {strings.browse.browseContents}
+                    </>
+                  ) : (
+                    <>
+                      <ExternalLink className="size-3.5" />
+                      {strings.browse.openFile}
+                    </>
+                  )}
                 </Button>
               )}
             </div>

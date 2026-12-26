@@ -42,6 +42,7 @@ import {
   computeSelectionSummary,
   fileTypeInfo,
   groupRowsByType,
+  isNestedArchiveName,
   parentDirOf,
   sortRows,
   splitWindowsPath,
@@ -129,9 +130,32 @@ interface PendingOpenPassword {
   wrongAttempt: boolean;
 }
 
+interface NestedArchiveFrame {
+  archivePath: string;
+  name: string;
+  folder: string;
+  returnDir: string;
+}
+
+function sameParentFrames(
+  first: readonly NestedArchiveFrame[],
+  second: readonly NestedArchiveFrame[],
+): boolean {
+  if (first.length !== second.length) return false;
+  return first.every(
+    (frame, idx) =>
+      frame.archivePath === second[idx].archivePath && frame.returnDir === second[idx].returnDir,
+  );
+}
+
 type HistoryEntry =
   | { kind: "folder"; path: string }
-  | { kind: "archive"; archivePath: string; innerDir: string };
+  | {
+      kind: "archive";
+      archivePath: string;
+      innerDir: string;
+      parentFrames: NestedArchiveFrame[];
+    };
 
 interface BrowserPrefs {
   sidebarOpen: boolean;
@@ -268,6 +292,11 @@ export function ArchiveBrowser({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [archive, setArchive] = useState<BrowseArchiveInfo | null>(null);
   const [locked, setLocked] = useState<LockedState | null>(null);
+  const [parentFrames, setParentFrames] = useState<NestedArchiveFrame[]>([]);
+  const [failedArchive, setFailedArchive] = useState<{
+    path: string;
+    parentFrames: NestedArchiveFrame[];
+  } | null>(null);
   const [mode, setMode] = useState<"empty" | "folder" | "archive">("empty");
 
   const [currentDir, setCurrentDir] = useState("");
@@ -342,7 +371,8 @@ export function ArchiveBrowser({
           (last.kind === "archive" &&
             entry.kind === "archive" &&
             last.archivePath === entry.archivePath &&
-            last.innerDir === entry.innerDir))
+            last.innerDir === entry.innerDir &&
+            sameParentFrames(last.parentFrames, entry.parentFrames)))
       ) {
         return prev;
       }
@@ -363,6 +393,8 @@ export function ArchiveBrowser({
       setMode("folder");
       setArchive(null);
       setLocked(null);
+      setParentFrames([]);
+      setFailedArchive(null);
       setErrorMessage(null);
       setPendingOpenPw(null);
       setExtractDrawerOpen(false);
@@ -398,6 +430,7 @@ export function ArchiveBrowser({
       isUnlock = false,
       recordHistory = true,
       initialInnerDir = "",
+      nextParentFrames: NestedArchiveFrame[] = [],
     ) => {
       hasNavigatedRef.current = true;
       const seq = (requestSeqRef.current += 1);
@@ -405,6 +438,8 @@ export function ArchiveBrowser({
         setUnlocking(true);
       } else {
         setMode("archive");
+        setParentFrames(nextParentFrames);
+        setFailedArchive(null);
         setLoading(true);
         setErrorMessage(null);
         setFolderError(null);
@@ -425,9 +460,14 @@ export function ArchiveBrowser({
           setLastClickedKey(null);
           setTargetFolder(null);
           setPlace(defaultPlace);
-          setDeleteAfter(defaultDelete);
+          setDeleteAfter(nextParentFrames.length > 0 ? false : defaultDelete);
           if (recordHistory) {
-            pushHistory({ kind: "archive", archivePath: res.archivePath, innerDir: initialInnerDir });
+            pushHistory({
+              kind: "archive",
+              archivePath: res.archivePath,
+              innerDir: initialInnerDir,
+              parentFrames: nextParentFrames,
+            });
           }
         } else {
           setArchive(null);
@@ -447,6 +487,10 @@ export function ArchiveBrowser({
         const message = err instanceof Error ? err.message : String(err);
         setArchive(null);
         setLocked(null);
+        setFailedArchive({
+          path,
+          parentFrames: isUnlock ? parentFrames : nextParentFrames,
+        });
         setErrorMessage(message);
       } finally {
         if (requestSeqRef.current === seq) {
@@ -455,7 +499,7 @@ export function ArchiveBrowser({
         }
       }
     },
-    [defaultDelete, defaultPlace, onBrowseArchive, pushHistory],
+    [defaultDelete, defaultPlace, onBrowseArchive, parentFrames, pushHistory],
   );
 
   // Load places once on mount and auto-open last folder / first Quick Access place if no target.
@@ -491,6 +535,11 @@ export function ArchiveBrowser({
     return () => window.clearTimeout(timer);
   }, [target, loadArchive]);
 
+  const isNested = parentFrames.length > 0;
+  const effectiveArchiveFolder = isNested
+    ? parentFrames[0].folder
+    : (archive?.folder ?? locked?.folder ?? "");
+
   const navigateToDir = useCallback(
     (nextDir: string, recordHistory = true) => {
       setCurrentDir(nextDir);
@@ -498,10 +547,15 @@ export function ArchiveBrowser({
       setSelectedPaths(new Set());
       setLastClickedKey(null);
       if (recordHistory && archive) {
-        pushHistory({ kind: "archive", archivePath: archive.archivePath, innerDir: nextDir });
+        pushHistory({
+          kind: "archive",
+          archivePath: archive.archivePath,
+          innerDir: nextDir,
+          parentFrames,
+        });
       }
     },
-    [archive, pushHistory],
+    [archive, parentFrames, pushHistory],
   );
 
   const navigateHistory = useCallback(
@@ -513,26 +567,59 @@ export function ArchiveBrowser({
       setHistoryIndex(nextIdx);
       if (entry.kind === "folder") {
         void loadFolder(entry.path, false);
-      } else if (archive && archive.archivePath === entry.archivePath) {
+      } else if (
+        archive &&
+        archive.archivePath === entry.archivePath &&
+        sameParentFrames(parentFrames, entry.parentFrames)
+      ) {
         navigateToDir(entry.innerDir, false);
       } else {
-        void loadArchive(entry.archivePath, undefined, undefined, false, false, entry.innerDir);
+        void loadArchive(
+          entry.archivePath,
+          undefined,
+          undefined,
+          false,
+          false,
+          entry.innerDir,
+          entry.parentFrames,
+        );
       }
     },
-    [archive, history, historyIndex, loadArchive, loadFolder, navigateToDir],
+    [archive, history, historyIndex, loadArchive, loadFolder, navigateToDir, parentFrames],
   );
 
   const handleUp = useCallback(() => {
-    if (mode === "archive" && archive) {
-      if (currentDir) {
+    if (mode === "archive") {
+      if (archive && currentDir) {
         navigateToDir(parentDirOf(currentDir));
-      } else if (archive.folder) {
-        void loadFolder(archive.folder);
+      } else if (parentFrames.length > 0) {
+        const parent = parentFrames[parentFrames.length - 1];
+        void loadArchive(
+          parent.archivePath,
+          undefined,
+          undefined,
+          false,
+          true,
+          parent.returnDir,
+          parentFrames.slice(0, -1),
+        );
+      } else if (effectiveArchiveFolder) {
+        void loadFolder(effectiveArchiveFolder);
       }
     } else if (mode === "folder" && folderListing?.parent) {
       void loadFolder(folderListing.parent);
     }
-  }, [archive, currentDir, folderListing, loadFolder, mode, navigateToDir]);
+  }, [
+    archive,
+    currentDir,
+    effectiveArchiveFolder,
+    folderListing,
+    loadArchive,
+    loadFolder,
+    mode,
+    navigateToDir,
+    parentFrames,
+  ]);
 
   const archiveFolderTree = useMemo(
     () => (archive ? buildArchiveFolderTree(archive.entries) : []),
@@ -550,7 +637,7 @@ export function ArchiveBrowser({
         path: row.path,
         isDir: row.isDir,
         isSymlink: row.isSymlink,
-        isArchive: false,
+        isArchive: !row.isDir && !row.isSymlink && isNestedArchiveName(row.name),
         encrypted: row.encrypted,
         size: row.size,
         packedSize: row.packedSize,
@@ -749,7 +836,20 @@ export function ArchiveBrowser({
     setOpeningIndex(row.entryIndex);
     try {
       const res = await onOpenEntry(archive.archivePath, row.entryIndex, password, saveForFuture);
-      if (res.kind === "opened") {
+      if (res.kind === "nestedArchive") {
+        setPendingOpenPw(null);
+        setOpenFilePassword("");
+        const nextParents: NestedArchiveFrame[] = [
+          ...parentFrames,
+          {
+            archivePath: archive.archivePath,
+            name: archive.name,
+            folder: archive.folder,
+            returnDir: currentDir,
+          },
+        ];
+        void loadArchive(res.path, undefined, undefined, false, true, "", nextParents);
+      } else if (res.kind === "opened") {
         setPendingOpenPw(null);
         setOpenFilePassword("");
         if (res.unlocked && !archive.unlocked) {
@@ -799,7 +899,7 @@ export function ArchiveBrowser({
 
   const handlePickAndExtractSelected = async (overridePaths?: string[]) => {
     if (!archive) return;
-    const chosen = await onPickFolder(archive.folder);
+    const chosen = await onPickFolder(effectiveArchiveFolder);
     if (!chosen) return;
     await handleExtractSelectedTo(chosen, overridePaths);
   };
@@ -883,8 +983,12 @@ export function ArchiveBrowser({
       } else if (!row.isSymlink && row.archiveRow) {
         items.push({
           id: "open-file",
-          label: strings.browse.openFile,
-          icon: <ExternalLink className="size-3.5" />,
+          label: row.isArchive ? strings.browse.browseContents : strings.browse.openFile,
+          icon: row.isArchive ? (
+            <FolderSearch className="size-3.5" />
+          ) : (
+            <ExternalLink className="size-3.5" />
+          ),
           onSelect: () => void handleOpenFile(row.archiveRow!),
         });
       }
@@ -893,7 +997,7 @@ export function ArchiveBrowser({
         items.push({
           id: "extract-sel-here",
           label: strings.browse.extractSelectedHere,
-          onSelect: () => void handleExtractSelectedTo(archive.folder, effectiveSelection),
+          onSelect: () => void handleExtractSelectedTo(effectiveArchiveFolder, effectiveSelection),
         });
         items.push({
           id: "extract-sel-to",
@@ -951,7 +1055,20 @@ export function ArchiveBrowser({
         openFilePassword,
         openFileSavePw,
       );
-      if (res.kind === "opened") {
+      if (res.kind === "nestedArchive") {
+        setPendingOpenPw(null);
+        setOpenFilePassword("");
+        const nextParents: NestedArchiveFrame[] = [
+          ...parentFrames,
+          {
+            archivePath: archive.archivePath,
+            name: archive.name,
+            folder: archive.folder,
+            returnDir: currentDir,
+          },
+        ];
+        void loadArchive(res.path, undefined, undefined, false, true, "", nextParents);
+      } else if (res.kind === "opened") {
         setPendingOpenPw(null);
         setOpenFilePassword("");
         if (res.unlocked && !archive.unlocked) {
@@ -976,19 +1093,20 @@ export function ArchiveBrowser({
   const handleLockedSubmit = (event: FormEvent) => {
     event.preventDefault();
     if (!locked || !lockedPassword) return;
-    void loadArchive(locked.archivePath, lockedPassword, lockedSavePw, true);
+    void loadArchive(locked.archivePath, lockedPassword, lockedSavePw, true, true, "", parentFrames);
   };
 
   const breadcrumbs = useMemo(() => breadcrumbsFor(currentDir), [currentDir]);
   const folderBreadcrumbs = useMemo(() => {
-    const p = mode === "archive" && archive ? archive.folder : folderListing?.path ?? "";
+    const p = mode === "archive" ? effectiveArchiveFolder : folderListing?.path ?? "";
     return splitWindowsPath(p);
-  }, [archive, folderListing, mode]);
+  }, [effectiveArchiveFolder, folderListing, mode]);
 
   const canGoBack = historyIndex > 0;
   const canGoForward = historyIndex >= 0 && historyIndex < history.length - 1;
   const canGoUp =
-    (mode === "archive" && (Boolean(currentDir) || Boolean(archive?.folder))) ||
+    (mode === "archive" &&
+      (Boolean(currentDir) || parentFrames.length > 0 || Boolean(effectiveArchiveFolder))) ||
     (mode === "folder" && Boolean(folderListing?.parent));
 
   const renderSortIcon = (key: SortKey) => {
@@ -1094,8 +1212,8 @@ export function ArchiveBrowser({
             {mode === "archive" && !row.isDir && !row.isSymlink && row.archiveRow && (
               <button
                 type="button"
-                aria-label={`${strings.browse.openFile}: ${row.name}`}
-                data-tooltip={strings.browse.openFile}
+                aria-label={`${row.isArchive ? strings.browse.browseContents : strings.browse.openFile}: ${row.name}`}
+                data-tooltip={row.isArchive ? strings.browse.browseContents : strings.browse.openFile}
                 disabled={isOpening}
                 onClick={(event) => {
                   event.stopPropagation();
@@ -1105,6 +1223,8 @@ export function ArchiveBrowser({
               >
                 {isOpening ? (
                   <Loader2 className="size-3.5 animate-spin" />
+                ) : row.isArchive ? (
+                  <FolderSearch className="size-3.5" />
                 ) : (
                   <ExternalLink className="size-3.5" />
                 )}
@@ -1212,8 +1332,22 @@ export function ArchiveBrowser({
             </div>
           </div>
           <div className="flex items-center gap-2 pt-1">
-            {target && mode === "archive" && (
-              <Button variant="primary" size="md" onClick={() => void loadArchive(target.path)}>
+            {(failedArchive || target) && mode === "archive" && (
+              <Button
+                variant="primary"
+                size="md"
+                onClick={() =>
+                  void loadArchive(
+                    failedArchive?.path ?? target!.path,
+                    undefined,
+                    undefined,
+                    false,
+                    true,
+                    "",
+                    failedArchive?.parentFrames ?? [],
+                  )
+                }
+              >
                 {strings.browse.tryAgain}
               </Button>
             )}
@@ -1238,7 +1372,11 @@ export function ArchiveBrowser({
               <div className="flex flex-wrap items-center gap-2">
                 <h1
                   className="truncate text-base font-semibold text-fg"
-                  data-tooltip={locked.archivePath}
+                  data-tooltip={
+                    isNested
+                      ? [...parentFrames.map((f) => f.name), locked.name].join(" › ")
+                      : locked.archivePath
+                  }
                 >
                   {locked.name}
                 </h1>
@@ -1247,7 +1385,7 @@ export function ArchiveBrowser({
                 </span>
               </div>
               <p className="mt-0.5 truncate text-xs text-fg-muted tabular-nums">
-                {formatBytes(locked.sizeBytes)} · {locked.folder}
+                {formatBytes(locked.sizeBytes)} · {effectiveArchiveFolder}
               </p>
             </div>
           </div>
@@ -1345,7 +1483,7 @@ export function ArchiveBrowser({
                     size="sm"
                     className="h-8"
                     onClick={async () => {
-                      const chosen = await onPickFolder(targetFolder ?? archive.folder);
+                      const chosen = await onPickFolder(targetFolder ?? effectiveArchiveFolder);
                       if (chosen) setTargetFolder(chosen);
                     }}
                   >
@@ -1370,27 +1508,33 @@ export function ArchiveBrowser({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-col gap-1">
                 <p className="text-xs text-fg-muted">{placeHint}</p>
-                <label className="flex items-center gap-2 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={deleteAfter}
-                    onChange={(event) => setDeleteAfter(event.target.checked)}
-                    className="size-4 accent-[var(--color-accent-fill)] cursor-pointer"
-                  />
-                  <span className="text-xs font-medium text-fg">
-                    {strings.staged.deleteAfter}
-                  </span>
-                </label>
+                {!isNested && (
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={deleteAfter}
+                      onChange={(event) => setDeleteAfter(event.target.checked)}
+                      className="size-4 accent-[var(--color-accent-fill)] cursor-pointer"
+                    />
+                    <span className="text-xs font-medium text-fg">
+                      {strings.staged.deleteAfter}
+                    </span>
+                  </label>
+                )}
               </div>
               <Button
                 variant="primary"
                 size="md"
                 onClick={() => {
+                  const effectiveDelete = isNested ? false : deleteAfter;
+                  const effectiveDest = isNested
+                    ? (targetFolder ?? effectiveArchiveFolder)
+                    : targetFolder;
                   setExtractDrawerOpen(false);
-                  void onExtractAll(archive.archivePath, place, deleteAfter, targetFolder);
+                  void onExtractAll(archive.archivePath, place, effectiveDelete, effectiveDest);
                 }}
               >
-                {deleteAfter ? strings.staged.extractAndDelete : strings.staged.extract}
+                {!isNested && deleteAfter ? strings.staged.extractAndDelete : strings.staged.extract}
               </Button>
             </div>
           </div>
@@ -1658,14 +1802,69 @@ export function ArchiveBrowser({
               </button>
             </span>
           ))}
-          {mode === "archive" && archive && (
+          {mode === "archive" && (archive || locked) && (
             <>
-              {folderBreadcrumbs.length > 0 && (
+              {parentFrames.map((frame, frameIdx) => {
+                const frameCrumbs = breadcrumbsFor(frame.returnDir);
+                return (
+                  <span
+                    key={`${frame.archivePath}-${frameIdx}`}
+                    className="inline-flex shrink-0 items-center gap-0.5"
+                  >
+                    {(frameIdx > 0 || folderBreadcrumbs.length > 0) && (
+                      <ChevronRight className="size-3 shrink-0 text-fg-muted" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void loadArchive(
+                          frame.archivePath,
+                          undefined,
+                          undefined,
+                          false,
+                          true,
+                          "",
+                          parentFrames.slice(0, frameIdx),
+                        )
+                      }
+                      className="inline-flex shrink-0 items-center gap-1 rounded-[4px] px-1.5 py-0.5 text-accent hover:bg-control-hover cursor-pointer transition-colors"
+                    >
+                      <Archive className="size-3 shrink-0" />
+                      <span>{frame.name}</span>
+                    </button>
+                    {frameCrumbs.map((crumb) => (
+                      <span key={crumb.path} className="inline-flex shrink-0 items-center gap-0.5">
+                        <ChevronRight className="size-3 text-fg-muted" />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void loadArchive(
+                              frame.archivePath,
+                              undefined,
+                              undefined,
+                              false,
+                              true,
+                              crumb.path,
+                              parentFrames.slice(0, frameIdx),
+                            )
+                          }
+                          className="rounded-[4px] px-1 py-0.5 text-fg-secondary hover:text-fg hover:bg-control-hover cursor-pointer transition-colors"
+                        >
+                          {crumb.label}
+                        </button>
+                      </span>
+                    ))}
+                  </span>
+                );
+              })}
+              {(parentFrames.length > 0 || folderBreadcrumbs.length > 0) && (
                 <ChevronRight className="size-3 shrink-0 text-fg-muted" />
               )}
               <button
                 type="button"
-                onClick={() => navigateToDir("")}
+                onClick={() => {
+                  if (archive) navigateToDir("");
+                }}
                 className={`inline-flex shrink-0 items-center gap-1 rounded-[4px] px-1.5 py-0.5 cursor-pointer transition-colors ${
                   breadcrumbs.length === 0
                     ? "font-medium text-fg bg-active-fill"
@@ -1673,24 +1872,25 @@ export function ArchiveBrowser({
                 }`}
               >
                 <Archive className="size-3 shrink-0" />
-                <span>{archive.name}</span>
+                <span>{archive?.name ?? locked?.name}</span>
               </button>
-              {breadcrumbs.map((crumb, idx) => (
-                <span key={crumb.path} className="inline-flex shrink-0 items-center gap-0.5">
-                  <ChevronRight className="size-3 text-fg-muted" />
-                  <button
-                    type="button"
-                    onClick={() => navigateToDir(crumb.path)}
-                    className={`rounded-[4px] px-1 py-0.5 cursor-pointer transition-colors ${
-                      idx === breadcrumbs.length - 1
-                        ? "font-medium text-fg"
-                        : "text-fg-secondary hover:text-fg hover:bg-control-hover"
-                    }`}
-                  >
-                    {crumb.label}
-                  </button>
-                </span>
-              ))}
+              {archive &&
+                breadcrumbs.map((crumb, idx) => (
+                  <span key={crumb.path} className="inline-flex shrink-0 items-center gap-0.5">
+                    <ChevronRight className="size-3 text-fg-muted" />
+                    <button
+                      type="button"
+                      onClick={() => navigateToDir(crumb.path)}
+                      className={`rounded-[4px] px-1 py-0.5 cursor-pointer transition-colors ${
+                        idx === breadcrumbs.length - 1
+                          ? "font-medium text-fg"
+                          : "text-fg-secondary hover:text-fg hover:bg-control-hover"
+                      }`}
+                    >
+                      {crumb.label}
+                    </button>
+                  </span>
+                ))}
             </>
           )}
         </nav>
@@ -1808,8 +2008,14 @@ export function ArchiveBrowser({
             width={prefs.sidebarWidth}
             onWidthChange={(w) => updatePrefs({ sidebarWidth: w })}
             places={places}
-            activeFolder={mode === "folder" ? folderListing?.path ?? null : archive?.folder ?? null}
-            activeArchivePath={archive?.archivePath ?? null}
+            activeFolder={mode === "folder" ? folderListing?.path ?? null : effectiveArchiveFolder || null}
+            activeArchivePath={
+              archive
+                ? isNested
+                  ? [...parentFrames.map((f) => f.name), archive.name].join(" › ")
+                  : archive.archivePath
+                : null
+            }
             activeArchiveName={archive?.name ?? null}
             activeArchiveDir={currentDir}
             archiveFolderTree={archiveFolderTree}
@@ -1905,7 +2111,7 @@ export function ArchiveBrowser({
                 size="sm"
                 className="h-6 text-[11px]"
                 loading={extractingSelected}
-                onClick={() => void handleExtractSelectedTo(archive.folder)}
+                onClick={() => void handleExtractSelectedTo(effectiveArchiveFolder)}
               >
                 {strings.browse.extractSelectedHere}
               </Button>

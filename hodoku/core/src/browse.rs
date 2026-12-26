@@ -1313,4 +1313,67 @@ mod tests {
         );
         assert_eq!(listing.entries[1].size_bytes, Some(5));
     }
+
+    #[test]
+    fn extracts_and_inspects_nested_archive_inline() {
+        let dir = TempDir::new().unwrap();
+        let temp_session = ViewTempSession::at(dir.path().join("view-tmp"));
+
+        let inner_zip = dir.path().join("Nested.zip");
+        make_zip(&inner_zip, &[("hello.txt", b"nested-content")], None);
+        let inner_bytes = fs::read(&inner_zip).unwrap();
+
+        let outer_zip = dir.path().join("Outer.zip");
+        make_zip(&outer_zip, &[("sub/Nested.zip", &inner_bytes)], None);
+
+        let outer_set = the_set(&outer_zip);
+        let cancel = CancelToken::new();
+        let InspectOutcome::Opened {
+            info: outer_info, ..
+        } = inspect_archive(
+            &outer_set,
+            &[],
+            &temp_session.tar_cache_dir(),
+            None,
+            &cancel,
+        )
+        .unwrap()
+        else {
+            panic!("expected outer archive to open");
+        };
+
+        let nested_entry = outer_info
+            .entries
+            .iter()
+            .find(|e| e.path == "sub/Nested.zip")
+            .unwrap();
+        let opened = extract_entry_for_open(
+            &outer_set,
+            nested_entry,
+            &[],
+            &temp_session.files_dir(),
+            None,
+            &Roomy,
+            None,
+            &cancel,
+        )
+        .unwrap();
+        assert!(unpack::is_supported_archive_path(&opened.path));
+
+        let nested_set = the_set(&opened.path);
+        let InspectOutcome::Opened {
+            info: nested_info, ..
+        } = inspect_archive(
+            &nested_set,
+            &[],
+            &temp_session.tar_cache_dir(),
+            None,
+            &cancel,
+        )
+        .unwrap()
+        else {
+            panic!("expected nested archive to open inline");
+        };
+        assert!(nested_info.entries.iter().any(|e| e.path == "hello.txt"));
+    }
 }

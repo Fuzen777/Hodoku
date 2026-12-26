@@ -267,6 +267,7 @@ export type BrowseArchiveResponse =
 
 export type OpenEntryResponse =
   | { kind: "opened"; path: string; unlocked: boolean }
+  | { kind: "nestedArchive"; path: string; unlocked: boolean }
   | { kind: "needsPassword"; wrongAttempt: boolean };
 
 export interface DroppedPathsInfo {

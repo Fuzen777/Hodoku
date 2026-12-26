@@ -63,7 +63,22 @@ const ARCHIVE_EXTS = new Set([
   "cab",
   "wim",
   "tgz",
+  "tbz2",
+  "txz",
+  "tzst",
 ]);
+
+const COMPOUND_TAR_EXTS = [".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.lz4", ".tar.lzma"];
+
+export function isNestedArchiveName(name: string): boolean {
+  const lower = name.toLowerCase();
+  if (COMPOUND_TAR_EXTS.some((ext) => lower.endsWith(ext))) {
+    return true;
+  }
+  const dot = lower.lastIndexOf(".");
+  if (dot <= 0 || dot === lower.length - 1) return false;
+  return ARCHIVE_EXTS.has(lower.slice(dot + 1));
+}
 const IMAGE_EXTS = new Set([
   "png",
   "jpg",
