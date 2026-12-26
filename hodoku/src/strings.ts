@@ -227,6 +227,30 @@ export const strings = {
       "Off by default for portable copies. Turn on to register this copy for the current Windows user.",
     contextMenuOwnedElsewhere: (path: string) =>
       `Currently registered to another copy: ${path}`,
+    fileAssociationsSection: "File Associations",
+    openActionLabel: "When Opening an Archive",
+    openActionBrowse: "Open in Browse",
+    openActionStage: "Stage in Extract",
+    openActionExtract: "Extract Immediately",
+    openActionHintBrowse:
+      "Opens a single archive in Browse. Launching multiple archives stages them in Extract.",
+    openActionHintStage:
+      "Opens archives in Extract so you can review placement and options first.",
+    openActionHintExtract:
+      "Extracts archives immediately using your Default Placement and Delete settings.",
+    fileAssociationsEnabled: "Register in Windows Default Apps",
+    fileAssociationsEnabledHintInstalled:
+      "Registers Hodoku as an archive handler for the current Windows user so you can assign extensions in Windows Default Apps.",
+    fileAssociationsEnabledHintPortable:
+      "Off by default for portable copies. Turn on to register this copy in Windows Default Apps for the current user.",
+    fileAssociationsOwnedElsewhere: (path: string) =>
+      `Currently registered to another copy: ${path}`,
+    openDefaultApps: "Open Windows Default Apps",
+    openDefaultAppsHint:
+      "Choose which archive formats (.zip, .rar, .7z, …) open with Hodoku in Windows Settings.",
+    openDefaultAppsDisabledHint:
+      "Turn on Register in Windows Default Apps first so Hodoku appears in Windows Settings.",
+    openDefaultAppsErrorToast: "Couldn't open Windows Default Apps.",
     notificationsSection: "Notifications",
     attentionModeLabel: "When Attention Is Needed",
     attentionNotifyOnly: "Notify Only",

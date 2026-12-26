@@ -23,6 +23,7 @@ use hodoku_core::browse::{
 use hodoku_core::cancel::CancelToken;
 use hodoku_core::context_menu::{self, ContextMenuStatus, WindowsRegistry};
 use hodoku_core::data_folder;
+use hodoku_core::file_associations::{self, FileAssociationsStatus};
 use hodoku_core::notifications::{JobEvent, NotificationTracker};
 use hodoku_core::passwords::{PasswordStore, parse_box_lines};
 use hodoku_core::queue::{
@@ -30,7 +31,9 @@ use hodoku_core::queue::{
 };
 use hodoku_core::room::SystemDisks;
 use hodoku_core::session_passwords::SessionPasswords;
-use hodoku_core::settings::{AttentionMode, Settings, SettingsStore, UpdateMode as CoreUpdateMode};
+use hodoku_core::settings::{
+    AttentionMode, OpenAction, Settings, SettingsStore, UpdateMode as CoreUpdateMode,
+};
 use hodoku_core::taskbar::{self, TaskbarProgress};
 use hodoku_core::unpack::{
     ArchiveEntry, ArchiveSet, ConflictResolution, UnpackPlace, UnpackProblem,
@@ -574,36 +577,32 @@ fn handle_intent(app: &AppHandle, state: &Arc<AppState>, intent: LaunchIntent) {
             }
             let _ = app.emit(NAV_EVENT_NAME, "extract");
         }
-        LaunchIntent::Stage { paths } => {
-            {
-                let mut vis = state
-                    .visibility
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                vis.policy.pin_visible();
-                vis.user_interacted = true;
-            }
-            let valid_paths: Vec<PathBuf> = paths
-                .iter()
-                .filter(|p| is_supported_archive_path(p))
-                .cloned()
-                .collect();
-            let sets = sets_among(&valid_paths);
-            let open_single_in_browser =
-                sets.len() == 1 && state.queue.snapshot().staged.is_empty();
-            if open_single_in_browser {
-                let first_path_str = primary_path_of(&sets[0]).display().to_string();
-                *state
-                    .pending_browse
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) =
-                    Some(first_path_str.clone());
-                reveal_main_window(app, state);
-                if let Some(window) = app.get_webview_window("main") {
-                    focus_window(&window);
+        LaunchIntent::Stage { paths } => match settings.open_action {
+            OpenAction::Extract => {
+                {
+                    let mut vis = state
+                        .visibility
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    vis.policy.note_enqueue(Instant::now());
                 }
-                let _ = app.emit(BROWSE_EVENT_NAME, first_path_str);
-            } else {
+                state.queue.enqueue_paths(
+                    &paths,
+                    settings.default_place,
+                    settings.default_delete,
+                    None,
+                );
+                let _ = app.emit(NAV_EVENT_NAME, "extract");
+            }
+            OpenAction::Stage => {
+                {
+                    let mut vis = state
+                        .visibility
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    vis.policy.pin_visible();
+                    vis.user_interacted = true;
+                }
                 state.queue.stage_paths(&paths);
                 reveal_main_window(app, state);
                 if let Some(window) = app.get_webview_window("main") {
@@ -611,7 +610,45 @@ fn handle_intent(app: &AppHandle, state: &Arc<AppState>, intent: LaunchIntent) {
                 }
                 let _ = app.emit(NAV_EVENT_NAME, "extract");
             }
-        }
+            OpenAction::Browse => {
+                {
+                    let mut vis = state
+                        .visibility
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    vis.policy.pin_visible();
+                    vis.user_interacted = true;
+                }
+                let valid_paths: Vec<PathBuf> = paths
+                    .iter()
+                    .filter(|p| is_supported_archive_path(p))
+                    .cloned()
+                    .collect();
+                let sets = sets_among(&valid_paths);
+                let open_single_in_browser =
+                    sets.len() == 1 && state.queue.snapshot().staged.is_empty();
+                if open_single_in_browser {
+                    let first_path_str = primary_path_of(&sets[0]).display().to_string();
+                    *state
+                        .pending_browse
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                        Some(first_path_str.clone());
+                    reveal_main_window(app, state);
+                    if let Some(window) = app.get_webview_window("main") {
+                        focus_window(&window);
+                    }
+                    let _ = app.emit(BROWSE_EVENT_NAME, first_path_str);
+                } else {
+                    state.queue.stage_paths(&paths);
+                    reveal_main_window(app, state);
+                    if let Some(window) = app.get_webview_window("main") {
+                        focus_window(&window);
+                    }
+                    let _ = app.emit(NAV_EVENT_NAME, "extract");
+                }
+            }
+        },
         LaunchIntent::AutoExtract {
             paths,
             place,
@@ -893,6 +930,39 @@ fn context_menu_status() -> ContextMenuStatus {
 }
 
 #[tauri::command]
+fn file_associations_status() -> FileAssociationsStatus {
+    let Ok(exe) = std::env::current_exe() else {
+        return FileAssociationsStatus {
+            registered: false,
+            owned_by_this_copy: false,
+            holder_path: None,
+        };
+    };
+    file_associations::status(&WindowsRegistry, &exe)
+}
+
+#[tauri::command]
+fn open_default_apps_settings(app: AppHandle) -> Result<(), String> {
+    let registered = std::env::current_exe()
+        .ok()
+        .is_some_and(|exe| file_associations::status(&WindowsRegistry, &exe).registered);
+    if registered
+        && app
+            .opener()
+            .open_url(
+                "ms-settings:defaultapps?registeredAppUser=Hodoku",
+                None::<&str>,
+            )
+            .is_ok()
+    {
+        return Ok(());
+    }
+    app.opener()
+        .open_url("ms-settings:defaultapps", None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn save_settings(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
@@ -917,6 +987,12 @@ fn save_settings(
         let portable = data_folder::portable_folder().is_some();
         context_menu::apply(&WindowsRegistry, &exe, &saved.context_menu, portable)
             .map_err(|e| format!("couldn't update right-click menu: {e}"))?;
+    }
+    if saved.file_associations != previous.file_associations {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let portable = data_folder::portable_folder().is_some();
+        file_associations::apply(&WindowsRegistry, &exe, &saved.file_associations, portable)
+            .map_err(|e| format!("couldn't update file associations: {e}"))?;
     }
     if let Some(window) = app.get_webview_window("main") {
         let _ = appearance::apply_theme(&window, saved.appearance.theme);
@@ -1367,6 +1443,7 @@ pub fn run() {
     if matches!(initial_intent, LaunchIntent::RemoveHandlers) {
         if let Ok(exe) = std::env::current_exe() {
             let _ = context_menu::unregister(&WindowsRegistry, &exe);
+            let _ = file_associations::unregister(&WindowsRegistry, &exe);
         }
         return;
     }
@@ -1521,20 +1598,34 @@ pub fn run() {
 
             let launch_mode = match &initial_intent {
                 LaunchIntent::Manual | LaunchIntent::RemoveHandlers => LaunchMode::Manual,
-                LaunchIntent::Stage { .. } => LaunchMode::Staged,
+                LaunchIntent::Stage { .. } => {
+                    if current_settings.open_action == OpenAction::Extract {
+                        LaunchMode::AutoExtract
+                    } else {
+                        LaunchMode::Staged
+                    }
+                }
                 LaunchIntent::AutoExtract { .. } => LaunchMode::AutoExtract,
                 LaunchIntent::QuitForPublish { .. } => LaunchMode::Manual,
             };
 
-            if !cfg!(debug_assertions) {
+            if !cfg!(debug_assertions)
+                && let Ok(exe) = std::env::current_exe()
+            {
                 let portable = data_folder::portable_folder().is_some();
-                if current_settings.context_menu.is_enabled(portable)
-                    && let Ok(exe) = std::env::current_exe()
-                {
+                if current_settings.context_menu.is_enabled(portable) {
                     let _ = context_menu::apply(
                         &WindowsRegistry,
                         &exe,
                         &current_settings.context_menu,
+                        portable,
+                    );
+                }
+                if current_settings.file_associations.is_enabled(portable) {
+                    let _ = file_associations::apply(
+                        &WindowsRegistry,
+                        &exe,
+                        &current_settings.file_associations,
                         portable,
                     );
                 }
@@ -1608,6 +1699,8 @@ pub fn run() {
             resolve_conflict,
             get_settings,
             context_menu_status,
+            file_associations_status,
+            open_default_apps_settings,
             save_settings,
             get_passwords,
             save_passwords,

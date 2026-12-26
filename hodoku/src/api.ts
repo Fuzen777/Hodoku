@@ -10,6 +10,7 @@ import type {
   DirectoryListing,
   DroppedPathsInfo,
   EnqueueResult,
+  FileAssociationsStatus,
   FsPlace,
   OpenEntryResponse,
   PasswordsPayload,
@@ -24,7 +25,7 @@ export function isTauri(): boolean {
 }
 
 const DEFAULT_APP_INFO: AppInfo = {
-  version: "0.1.22",
+  version: "0.1.24",
   portable: false,
   installStatus: "other",
   dataLocation: "appdata",
@@ -38,6 +39,7 @@ const DEFAULT_APP_INFO: AppInfo = {
 const DEFAULT_SETTINGS: Settings = {
   defaultPlace: "smart",
   defaultDelete: false,
+  openAction: "browse",
   showWindowAfterSecs: 3,
   passwordPromptTimeoutSecs: 15,
   driveConcurrency: 0,
@@ -53,6 +55,9 @@ const DEFAULT_SETTINGS: Settings = {
       { action: "hereDelete", enabled: true },
     ],
   },
+  fileAssociations: {
+    enabled: null,
+  },
   notifications: {
     attentionMode: "bringToFront",
     errorNotifications: true,
@@ -64,6 +69,12 @@ const DEFAULT_SETTINGS: Settings = {
 };
 
 const DEFAULT_CONTEXT_MENU_STATUS: ContextMenuStatus = {
+  registered: false,
+  ownedByThisCopy: false,
+  holderPath: null,
+};
+
+const DEFAULT_FILE_ASSOCIATIONS_STATUS: FileAssociationsStatus = {
   registered: false,
   ownedByThisCopy: false,
   holderPath: null,
@@ -185,6 +196,14 @@ export const api = {
   async contextMenuStatus(): Promise<ContextMenuStatus> {
     if (!isTauri()) return DEFAULT_CONTEXT_MENU_STATUS;
     return invoke<ContextMenuStatus>("context_menu_status");
+  },
+  async fileAssociationsStatus(): Promise<FileAssociationsStatus> {
+    if (!isTauri()) return DEFAULT_FILE_ASSOCIATIONS_STATUS;
+    return invoke<FileAssociationsStatus>("file_associations_status");
+  },
+  async openDefaultAppsSettings(): Promise<void> {
+    if (!isTauri()) return;
+    await invoke("open_default_apps_settings");
   },
   async saveSettings(settings: Settings): Promise<Settings> {
     if (!isTauri()) return settings;

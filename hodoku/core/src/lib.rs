@@ -6,6 +6,7 @@ pub mod cancel;
 pub mod context_menu;
 pub mod data_folder;
 pub mod drive_kind;
+pub mod file_associations;
 pub mod notifications;
 pub mod passwords;
 pub mod pause;

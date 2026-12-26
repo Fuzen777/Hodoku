@@ -41,6 +41,13 @@
 - Defaults ON for installed copies and OFF for portable copies, with a Settings switch and ownership-safe cleanup on toggle-off or uninstall (`--remove-handlers`).
 - Verified compatible with Windows 11 Explorer (under Show More Options) and RustyFiles (`program_commands = "both"`, `shell_submenu = true`).
 
+## Windows File Associations
+
+- Registers per-user Default Apps metadata under `HKCU` (`Hodoku.Archive` ProgID, `Applications\Hodoku.exe` open handler, `OpenWithProgids`, `Software\Hodoku\Capabilities`, and `RegisteredApplications\Hodoku`) for all supported archive and first-volume split extensions, with no administrator rights required.
+- Defaults ON for installed copies and OFF for portable copies, with a Settings toggle, owned-by-another-copy warning, and ownership-safe cleanup on toggle-off or uninstall (`--remove-handlers`).
+- Provides an **Open Windows Default Apps** button launching `ms-settings:defaultapps?registeredAppUser=Hodoku` (falling back to `ms-settings:defaultapps`) so users can assign Windows 10/11 `UserChoice`-protected extensions.
+- Configurable **When Opening an Archive** action in Settings: `Open in Browse` (default; single archive opens in Browse, multiple stage in Extract), `Stage in Extract`, or `Extract Immediately` (using default placement, delete, and quick-job window delay settings).
+
 ## Branding and App Icon
 
 - Murasaki purple signature color (`#7e4a9e` Fill, `#c9a0e0` Text), matching the shared Fuzen design reference.

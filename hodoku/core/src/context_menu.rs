@@ -70,7 +70,7 @@ fn command_for(exe: &Path, action: ContextMenuAction) -> String {
     )
 }
 
-fn icon_for(exe: &Path) -> String {
+pub(crate) fn icon_for(exe: &Path) -> String {
     format!("\"{}\",0", exe.display())
 }
 
@@ -94,7 +94,7 @@ pub fn find_delete_icon(exe: &Path) -> Option<PathBuf> {
     None
 }
 
-fn exe_in_command(command: &str) -> Option<PathBuf> {
+pub(crate) fn exe_in_command(command: &str) -> Option<PathBuf> {
     let command = command.trim();
     let exe = match command.strip_prefix('"') {
         Some(rest) => rest.split('"').next()?,
@@ -111,7 +111,7 @@ fn normalized_path(path: &Path) -> String {
         .to_lowercase()
 }
 
-fn same_path(first: &Path, second: &Path) -> bool {
+pub(crate) fn same_path(first: &Path, second: &Path) -> bool {
     normalized_path(first) == normalized_path(second)
 }
 
@@ -143,7 +143,7 @@ fn verb_owner(registry: &dyn Registry, verb_key: &str) -> Option<PathBuf> {
     None
 }
 
-fn prune_if_empty(registry: &dyn Registry, key: &str) -> io::Result<()> {
+pub(crate) fn prune_if_empty(registry: &dyn Registry, key: &str) -> io::Result<()> {
     if registry.key_exists(key) && registry.is_empty(key) {
         registry.remove_key(key)?;
     }
@@ -599,6 +599,9 @@ impl Registry for WindowsRegistry {
 }
 
 #[cfg(test)]
+pub(crate) use tests::FakeRegistry;
+
+#[cfg(test)]
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
     use std::sync::Mutex;
@@ -607,7 +610,7 @@ mod tests {
     use crate::settings::ContextMenuEntry;
 
     #[derive(Default)]
-    struct FakeRegistry {
+    pub(crate) struct FakeRegistry {
         keys: Mutex<BTreeMap<String, BTreeMap<String, String>>>,
         dwords: Mutex<BTreeMap<String, BTreeMap<String, u32>>>,
         changes: Mutex<u32>,
@@ -649,7 +652,16 @@ mod tests {
             if guard.get(&lower).is_some_and(|values| !values.is_empty()) {
                 return false;
             }
-            !guard.keys().any(|k| k.starts_with(&prefix))
+            if guard.keys().any(|k| k.starts_with(&prefix)) {
+                return false;
+            }
+            drop(guard);
+            let dwords = self
+                .dwords
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            !dwords.get(&lower).is_some_and(|values| !values.is_empty())
+                && !dwords.keys().any(|k| k.starts_with(&prefix))
         }
 
         fn list_subkeys(&self, key: &str) -> Vec<String> {

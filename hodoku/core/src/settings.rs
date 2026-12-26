@@ -225,17 +225,43 @@ pub enum UpdateMode {
     Auto,
 }
 
+/// Controls what happens when Hodoku is launched with archive path(s) (e.g. double-clicking an associated archive).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OpenAction {
+    #[default]
+    Browse,
+    Stage,
+    Extract,
+}
+
+/// Per-user Windows Default Apps file-association registration settings.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FileAssociationsSettings {
+    /// `None` follows install mode: enabled for installed copies, disabled for portable copies.
+    pub enabled: Option<bool>,
+}
+
+impl FileAssociationsSettings {
+    pub fn is_enabled(&self, portable: bool) -> bool {
+        self.enabled.unwrap_or(!portable)
+    }
+}
+
 /// Complete settings schema saved in `settings.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub default_place: UnpackPlace,
     pub default_delete: bool,
+    pub open_action: OpenAction,
     pub show_window_after_secs: f64,
     pub password_prompt_timeout_secs: u32,
     /// `0` = Auto (SSD vs HDD detection); `1..=4` = explicit per-drive worker cap.
     pub drive_concurrency: u8,
     pub context_menu: ContextMenuSettings,
+    pub file_associations: FileAssociationsSettings,
     pub notifications: NotificationSettings,
     pub appearance: AppearanceSettings,
     pub whats_new: WhatsNewSettings,
@@ -248,10 +274,12 @@ impl Default for Settings {
         Self {
             default_place: UnpackPlace::Smart,
             default_delete: false,
+            open_action: OpenAction::default(),
             show_window_after_secs: DEFAULT_SHOW_WINDOW_AFTER_SECS,
             password_prompt_timeout_secs: DEFAULT_PASSWORD_PROMPT_TIMEOUT_SECS,
             drive_concurrency: 0,
             context_menu: ContextMenuSettings::default(),
+            file_associations: FileAssociationsSettings::default(),
             notifications: NotificationSettings::default(),
             appearance: AppearanceSettings::default(),
             whats_new: WhatsNewSettings::default(),
@@ -486,5 +514,39 @@ mod tests {
         let parsed: NotificationSettings = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed.attention_mode, AttentionMode::ShowAndFlash);
         assert!(!parsed.error_notifications);
+    }
+
+    #[test]
+    fn open_action_and_file_associations_default_and_round_trip() {
+        let def = Settings::default();
+        assert_eq!(def.open_action, OpenAction::Browse);
+        assert_eq!(def.file_associations.enabled, None);
+        assert!(def.file_associations.is_enabled(false));
+        assert!(!def.file_associations.is_enabled(true));
+
+        for (action, expected) in [
+            (OpenAction::Browse, r#""browse""#),
+            (OpenAction::Stage, r#""stage""#),
+            (OpenAction::Extract, r#""extract""#),
+        ] {
+            assert_eq!(serde_json::to_string(&action).unwrap(), expected);
+            assert_eq!(
+                serde_json::from_str::<OpenAction>(expected).unwrap(),
+                action
+            );
+        }
+
+        let json = serde_json::to_string(&Settings {
+            open_action: OpenAction::Extract,
+            file_associations: FileAssociationsSettings {
+                enabled: Some(true),
+            },
+            ..Default::default()
+        })
+        .unwrap();
+        let parsed: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.open_action, OpenAction::Extract);
+        assert_eq!(parsed.file_associations.enabled, Some(true));
+        assert!(parsed.file_associations.is_enabled(true));
     }
 }

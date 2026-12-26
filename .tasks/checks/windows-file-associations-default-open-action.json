@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "id": "windows-file-associations-default-open-action",
+  "title": "Windows File Associations & Default Open Action",
+  "sections": {
+    "main": [
+      {
+        "header": "Default Apps Registration",
+        "items": [
+          {
+            "id": "m-1",
+            "text": "Open Settings → File Associations and verify Register in Windows Default Apps is off by default on portable (on when installed) and can be toggled on.",
+            "expected": "Toggle saves cleanly without errors and enables Open Windows Default Apps."
+          },
+          {
+            "id": "m-2",
+            "text": "Click Open Windows Default Apps.",
+            "expected": "Windows Settings opens directly to Hodoku's Default Apps page listing supported archive extensions (.zip, .rar, .7z, .001, etc.)."
+          }
+        ]
+      },
+      {
+        "header": "Default Open Action",
+        "items": [
+          {
+            "id": "m-3",
+            "text": "Assign .zip to Hodoku in Windows Default Apps, set When Opening an Archive to Open in Browse, and double-click a .zip file.",
+            "expected": "Hodoku opens the archive directly in the Browse tab."
+          },
+          {
+            "id": "m-4",
+            "text": "Switch When Opening an Archive to Stage in Extract and double-click a .zip file.",
+            "expected": "Hodoku stages the archive in the Extract tab instead of opening Browse."
+          },
+          {
+            "id": "m-5",
+            "text": "Switch When Opening an Archive to Extract Immediately and double-click a .zip file.",
+            "expected": "Hodoku extracts the archive immediately using Default Placement and Delete settings (respecting Show Window After delay)."
+          }
+        ]
+      }
+    ],
+    "sub": [
+      {
+        "header": "Ownership & Cleanup",
+        "items": [
+          {
+            "id": "s-1",
+            "text": "Toggle Register in Windows Default Apps off and reopen Windows Default Apps.",
+            "expected": "Hodoku's Default Apps registration is cleanly removed without touching unrelated apps or the right-click context menu."
+          }
+        ]
+      }
+    ]
+  },
+  "steps": "",
+  "expected": "",
+  "tasks": [
+    "HODO-044"
+  ],
+  "runs": [
+    {
+      "id": "2bc398c6-ef1d-4694-b470-9111e4ae4b5c",
+      "result": "passed",
+      "evidence": "cargo fmt, clippy (-D warnings), cargo test (83 core + 2 desktop + 1 CLI including FakeRegistry file_associations unit tests), npm run check (tsc + eslint + 32 vitest tests), and npm run build all passed.",
+      "author": "Gemini",
+      "author_type": "agent",
+      "ran_at": "2026-12-26T14:47:41Z"
+    }
+  ],
+  "created_at": "2026-12-26T14:47:41Z",
+  "updated_at": "2026-12-26T14:47:41Z"
+}

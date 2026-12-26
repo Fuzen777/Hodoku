@@ -124,10 +124,11 @@ describe("Backdrop options", () => {
     expect(document.documentElement.getAttribute("data-backdrop")).toBe("solid");
 
     const onSaveSettings = vi.fn(async () => {});
+    const onOpenDefaultApps = vi.fn();
     render(
       <SettingsView
         appInfo={{
-          version: "0.1.22",
+          version: "0.1.24",
           portable: false,
           installStatus: "installed",
           dataLocation: "appdata",
@@ -140,10 +141,12 @@ describe("Backdrop options", () => {
         settings={{
           defaultPlace: "smart",
           defaultDelete: false,
+          openAction: "browse",
           showWindowAfterSecs: 3,
           passwordPromptTimeoutSecs: 15,
           driveConcurrency: 0,
           contextMenu: { enabled: null, useSubmenu: true, entries: [] },
+          fileAssociations: { enabled: null },
           notifications: { attentionMode: "bringToFront", errorNotifications: true },
           appearance: { theme: "light", backdrop: "solid" },
           whatsNew: { autoOpen: true },
@@ -151,10 +154,12 @@ describe("Backdrop options", () => {
           lastRunVersion: null,
         }}
         contextMenuStatus={{ registered: false, ownedByThisCopy: false, holderPath: null }}
+        fileAssociationsStatus={{ registered: false, ownedByThisCopy: false, holderPath: null }}
         passwordsBase={[]}
         passwordsPath="C:\\Data\\archive-passwords.txt"
         onSaveSettings={onSaveSettings}
         onSavePasswords={async () => true}
+        onOpenDefaultApps={onOpenDefaultApps}
         onOpenDataFolder={vi.fn()}
         onOpenPasswordsFolder={vi.fn()}
         onOpenWhatsNew={vi.fn()}
@@ -194,6 +199,81 @@ describe("Backdrop options", () => {
         driveConcurrency: 2,
       }),
     );
+
+    expect(screen.getByRole("button", { name: "Open in Browse" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stage in Extract" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Extract Immediately" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Extract Immediately" }));
+    expect(onSaveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        openAction: "extract",
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /Register in Windows Default Apps/i }));
+    expect(onSaveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fileAssociations: { enabled: false },
+      }),
+    );
+
+    expect(screen.getByRole("button", { name: "Open Windows Default Apps" })).toBeDisabled();
+  });
+
+  it("enables Open Windows Default Apps when registered and warns when owned elsewhere", () => {
+    const onOpenDefaultApps = vi.fn();
+    render(
+      <SettingsView
+        appInfo={{
+          version: "0.1.24",
+          portable: true,
+          installStatus: "portable",
+          dataLocation: "local",
+          dataFolder: "D:\\Portable\\data",
+          otherDataFolder: "C:\\Data",
+          canUseLocalData: true,
+          passwordsFile: "C:\\Data\\archive-passwords.txt",
+          backdropSupport: { mica: true, micaAlt: true, acrylic: true },
+        }}
+        settings={{
+          defaultPlace: "smart",
+          defaultDelete: false,
+          openAction: "browse",
+          showWindowAfterSecs: 3,
+          passwordPromptTimeoutSecs: 15,
+          driveConcurrency: 0,
+          contextMenu: { enabled: null, useSubmenu: true, entries: [] },
+          fileAssociations: { enabled: null },
+          notifications: { attentionMode: "bringToFront", errorNotifications: true },
+          appearance: { theme: "light", backdrop: "solid" },
+          whatsNew: { autoOpen: true },
+          updateMode: "notify",
+          lastRunVersion: null,
+        }}
+        contextMenuStatus={{ registered: false, ownedByThisCopy: false, holderPath: null }}
+        fileAssociationsStatus={{
+          registered: true,
+          ownedByThisCopy: false,
+          holderPath: "C:\\Installed\\Hodoku.exe",
+        }}
+        passwordsBase={[]}
+        passwordsPath="C:\\Data\\archive-passwords.txt"
+        onSaveSettings={vi.fn(async () => {})}
+        onSavePasswords={async () => true}
+        onOpenDefaultApps={onOpenDefaultApps}
+        onOpenDataFolder={vi.fn()}
+        onOpenPasswordsFolder={vi.fn()}
+        onOpenWhatsNew={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByText(/Currently registered to another copy: C:\\Installed\\Hodoku\.exe/i),
+    ).toBeInTheDocument();
+    const button = screen.getByRole("button", { name: "Open Windows Default Apps" });
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    expect(onOpenDefaultApps).toHaveBeenCalledTimes(1);
   });
 });
 

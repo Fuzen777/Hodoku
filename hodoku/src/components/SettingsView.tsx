@@ -1,4 +1,4 @@
-import { FolderOpen } from "lucide-react";
+import { ExternalLink, FolderOpen } from "lucide-react";
 import {
   DataLocationRow,
   WhatsNewAboutCard,
@@ -9,6 +9,8 @@ import type {
   AppInfo,
   AttentionMode,
   ContextMenuStatus,
+  FileAssociationsStatus,
+  OpenAction,
   Settings,
   Theme,
   UnpackPlace,
@@ -23,10 +25,12 @@ export interface SettingsViewProps {
   appInfo: AppInfo;
   settings: Settings;
   contextMenuStatus: ContextMenuStatus;
+  fileAssociationsStatus: FileAssociationsStatus;
   passwordsBase: string[];
   passwordsPath: string;
   onSaveSettings: (next: Settings) => Promise<void>;
   onSavePasswords: (next: string[]) => Promise<boolean>;
+  onOpenDefaultApps: () => void;
   onOpenDataFolder: () => void;
   onOpenPasswordsFolder: () => void;
   onOpenWhatsNew: () => void;
@@ -55,6 +59,23 @@ const THEME_OPTIONS = [
   { value: "dark" as const, label: strings.settings.themeDark },
 ];
 
+const OPEN_ACTION_OPTIONS = [
+  { value: "browse" as const, label: strings.settings.openActionBrowse },
+  { value: "stage" as const, label: strings.settings.openActionStage },
+  { value: "extract" as const, label: strings.settings.openActionExtract },
+];
+
+function openActionHint(action: OpenAction): string {
+  switch (action) {
+    case "browse":
+      return strings.settings.openActionHintBrowse;
+    case "stage":
+      return strings.settings.openActionHintStage;
+    case "extract":
+      return strings.settings.openActionHintExtract;
+  }
+}
+
 const ATTENTION_OPTIONS = [
   { value: "notifyOnly" as const, label: strings.settings.attentionNotifyOnly },
   { value: "showAndFlash" as const, label: strings.settings.attentionShowAndFlash },
@@ -76,10 +97,12 @@ export function SettingsView({
   appInfo,
   settings,
   contextMenuStatus,
+  fileAssociationsStatus,
   passwordsBase,
   passwordsPath,
   onSaveSettings,
   onSavePasswords,
+  onOpenDefaultApps,
   onOpenDataFolder,
   onOpenPasswordsFolder,
   onOpenWhatsNew,
@@ -231,6 +254,81 @@ export function SettingsView({
               {strings.settings.contextMenuOwnedElsewhere(contextMenuStatus.holderPath)}
             </p>
           )}
+      </section>
+
+      <section className="rounded-[12px] border border-line bg-surface p-4 flex flex-col gap-4">
+        <h2 className="text-sm font-semibold text-fg">
+          {strings.settings.fileAssociationsSection}
+        </h2>
+
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-sm text-fg">{strings.settings.openActionLabel}</span>
+            <SegmentedControl<OpenAction>
+              ariaLabel={strings.settings.openActionLabel}
+              options={OPEN_ACTION_OPTIONS}
+              value={settings.openAction}
+              onChange={(openAction) => update({ openAction })}
+            />
+          </div>
+          <span className="text-xs text-fg-muted">
+            {openActionHint(settings.openAction)}
+          </span>
+        </div>
+
+        <label className="flex items-start justify-between gap-4 cursor-pointer select-none">
+          <span className="flex flex-col">
+            <span className="text-sm text-fg">{strings.settings.fileAssociationsEnabled}</span>
+            <span className="text-xs text-fg-muted">
+              {appInfo.portable
+                ? strings.settings.fileAssociationsEnabledHintPortable
+                : strings.settings.fileAssociationsEnabledHintInstalled}
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            checked={settings.fileAssociations.enabled ?? !appInfo.portable}
+            onChange={(event) =>
+              update({
+                fileAssociations: {
+                  ...settings.fileAssociations,
+                  enabled: event.target.checked,
+                },
+              })
+            }
+            className="mt-1 size-4 accent-[var(--color-accent-fill)] cursor-pointer"
+          />
+        </label>
+
+        {fileAssociationsStatus.registered &&
+          !fileAssociationsStatus.ownedByThisCopy &&
+          fileAssociationsStatus.holderPath && (
+            <p className="rounded-[8px] border border-line bg-control px-3 py-2 text-xs text-warning font-mono break-all">
+              {strings.settings.fileAssociationsOwnedElsewhere(fileAssociationsStatus.holderPath)}
+            </p>
+          )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs text-fg-muted">{strings.settings.openDefaultAppsHint}</span>
+          <span
+            className="inline-flex"
+            data-tooltip={
+              !fileAssociationsStatus.registered
+                ? strings.settings.openDefaultAppsDisabledHint
+                : undefined
+            }
+          >
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!fileAssociationsStatus.registered}
+              onClick={onOpenDefaultApps}
+            >
+              <ExternalLink className="size-3.5" />
+              {strings.settings.openDefaultApps}
+            </Button>
+          </span>
+        </div>
       </section>
 
       <section className="rounded-[12px] border border-line bg-surface p-4 flex flex-col gap-3">

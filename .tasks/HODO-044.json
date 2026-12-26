@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "id": "HODO-044",
+  "aliases": [],
+  "title": "Windows File Associations & Default Open Action",
+  "description": "",
+  "type": "feature",
+  "status": "review",
+  "priority": 9,
+  "labels": [
+    "agent-ready"
+  ],
+  "order": 37000.0,
+  "parent": null,
+  "blocked_by": [],
+  "related": [
+    "HODO-042"
+  ],
+  "comments": [
+    {
+      "id": "5bef50e8-5736-4072-8522-9c979a061e12",
+      "author": "Gemini",
+      "author_type": "agent",
+      "body": "## Design Decisions (2026-12-26)\n\n1. **Per-user Windows Default Apps registration (`HKCU`, no admin)**: Register Hodoku cleanly for all supported archive extensions (`context_menu_extensions()`, including single-dot formats and `.001`/`.r00`/`.z01`):\n   - ProgID (`HKCU\\Software\\Classes\\Hodoku.Archive` with friendly type name, Hodoku icon, and `\"<exe>\" \"%1\"` open command), plus `HKCU\\Software\\Classes\\Applications\\Hodoku.exe\\shell\\open\\command`.\n   - `OpenWithProgids` value (`Hodoku.Archive`) under `HKCU\\Software\\Classes\\<ext>\\OpenWithProgids` for each supported extension.\n   - Default Apps registration under `HKCU\\Software\\Hodoku\\Capabilities` (`ApplicationName`, `ApplicationDescription`, `FileAssociations\\<ext> = Hodoku.Archive`) and `HKCU\\Software\\RegisteredApplications\\Hodoku`.\n   - Ownership-safe registration and cleanup (matching `context_menu.rs` pattern): default ON for installed copies, OFF for portable copies, cleaned up by `--remove-handlers` on uninstall while preserving another copy's keys.\n2. **Settings UI**: Add a **File Associations** section (or pair with Shell Integration) in Settings with:\n   - **Register in Windows Default Apps** toggle (with owned-by-another-copy warning if registered elsewhere).\n   - **Open Windows Default Apps** button launching `ms-settings:defaultapps?registeredAppUser=Hodoku` (fallback `ms-settings:defaultapps`) so the user can assign extensions protected by Windows 10/11 `UserChoice`.\n3. **Configurable Default Open Action**: Add a **When Opening an Archive** segmented control in Settings (`Open in Browse` default, `Stage in Extract`, `Extract Immediately`) controlling what happens when launching Hodoku with archive path(s) (e.g., double-clicking an associated archive). `Extract Immediately` uses the user's `defaultPlace` and `defaultDelete` settings; `Open in Browse` opens a single archive in Browse (multi-archive launches still stage in Extract).\n\n**Current state**: `hodoku/core/src/context_menu.rs` only writes right-click `SystemFileAssociations` verbs; `hodoku/src-tauri/windows/hooks.nsh` invokes `--remove-handlers` on uninstall; `hodoku/core/src/settings.rs` has no file-association or open-action settings.\n\n**Assumed, not discussed**: Reuse `context_menu::Registry` trait (`WindowsRegistry` + `FakeRegistry`) so all HKCU registration, ownership checks, and `--remove-handlers` cleanup are fully unit-tested without touching the live registry.\n\n**Effort (`m`)**: New `file_associations.rs` module + unit tests, `Settings` fields (`file_associations`, `open_action`), `--remove-handlers` hook, Tauri commands, Settings UI, and Vitest tests.",
+      "created_at": "2026-12-26T14:12:10Z",
+      "updated_at": "2026-12-26T14:12:10Z"
+    },
+    {
+      "id": "7510362f-ab80-4c63-aa4d-7085ff1cb881",
+      "author": "Gemini",
+      "author_type": "agent",
+      "body": "## Implementation Summary (2026-12-26)\n\n- **Changes**:\n  - Added `hodoku_core::file_associations` reusing `context_menu::Registry` (`WindowsRegistry` + `FakeRegistry`) to register `HKCU\\Software\\Classes\\Hodoku.Archive`, `Applications\\Hodoku.exe`, `OpenWithProgids`, `Software\\Hodoku\\Capabilities\\FileAssociations`, and `RegisteredApplications\\Hodoku` across `context_menu_extensions()`, with ownership-safe cleanup matching `context_menu.rs` (default ON installed, OFF portable, cleaned up on `--remove-handlers`).\n  - Added `OpenAction` (`browse` | `stage` | `extract`) and `FileAssociationsSettings` to `Settings`, wired `handle_intent` / `setup()` / `save_settings` in `hodoku/src-tauri/src/lib.rs`, and added `file_associations_status` and `open_default_apps_settings` Tauri commands (launching `ms-settings:defaultapps?registeredAppUser=Hodoku` with fallback to `ms-settings:defaultapps`).\n  - Added the **File Associations** section in `SettingsView.tsx` with **When Opening an Archive**, **Register in Windows Default Apps** (+ owned-elsewhere warning), and **Open Windows Default Apps**.\n  - Updated `FEATURES.md` and bumped patch version `0.1.23` → `0.1.24`.\n- **Verification**: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (83 core + 2 desktop + 1 CLI), `npm run check` (tsc + eslint + 32 vitest), and `npm run build` all passed. Manual check linked in Review.\n- **Decided autonomously**: Disabled **Open Windows Default Apps** with a `data-tooltip` hint until registration is active; mapped `LaunchIntent::Stage` to `LaunchMode::AutoExtract` on cold launch when `open_action` is `extract` so quick-job window delay applies cleanly.",
+      "created_at": "2026-12-26T14:47:41Z",
+      "updated_at": "2026-12-26T14:47:41Z"
+    }
+  ],
+  "effort": "m",
+  "template": "feature",
+  "review_since": "2026-12-26T14:47:41Z",
+  "changelog_entry": "**Windows File Associations** - Register Hodoku in Windows Default Apps from Settings and choose whether opening an archive browses, stages, or extracts immediately.",
+  "changelog_icon": "file-archive",
+  "created_at": "2026-12-26T13:13:46Z",
+  "updated_at": "2026-12-26T14:47:41Z",
+  "closed_at": null
+}

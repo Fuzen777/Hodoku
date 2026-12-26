@@ -50,6 +50,18 @@ export interface ContextMenuStatus {
   holderPath: string | null;
 }
 
+export type OpenAction = "browse" | "stage" | "extract";
+
+export interface FileAssociationsSettings {
+  enabled: boolean | null;
+}
+
+export interface FileAssociationsStatus {
+  registered: boolean;
+  ownedByThisCopy: boolean;
+  holderPath: string | null;
+}
+
 export type AttentionMode = "notifyOnly" | "showAndFlash" | "bringToFront";
 
 export interface NotificationSettings {
@@ -60,10 +72,12 @@ export interface NotificationSettings {
 export interface Settings {
   defaultPlace: UnpackPlace;
   defaultDelete: boolean;
+  openAction: OpenAction;
   showWindowAfterSecs: number;
   passwordPromptTimeoutSecs: number;
   driveConcurrency: number;
   contextMenu: ContextMenuSettings;
+  fileAssociations: FileAssociationsSettings;
   notifications: NotificationSettings;
   appearance: {
     theme: Theme;

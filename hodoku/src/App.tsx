@@ -35,6 +35,7 @@ import type {
   AppInfo,
   ConflictAction,
   ContextMenuStatus,
+  FileAssociationsStatus,
   QueueSnapshot,
   Settings,
   Theme,
@@ -44,6 +45,7 @@ import type {
 const DEFAULT_SETTINGS: Settings = {
   defaultPlace: "smart",
   defaultDelete: false,
+  openAction: "browse",
   showWindowAfterSecs: 3,
   passwordPromptTimeoutSecs: 15,
   driveConcurrency: 0,
@@ -58,6 +60,9 @@ const DEFAULT_SETTINGS: Settings = {
       { action: "folderDelete", enabled: true },
       { action: "hereDelete", enabled: true },
     ],
+  },
+  fileAssociations: {
+    enabled: null,
   },
   notifications: {
     attentionMode: "bringToFront",
@@ -75,6 +80,12 @@ const EMPTY_CONTEXT_MENU_STATUS: ContextMenuStatus = {
   holderPath: null,
 };
 
+const EMPTY_FILE_ASSOCIATIONS_STATUS: FileAssociationsStatus = {
+  registered: false,
+  ownedByThisCopy: false,
+  holderPath: null,
+};
+
 function HodokuApp() {
   const toast = useToast();
   const [view, setView] = useState<ActiveView>("extract");
@@ -82,6 +93,8 @@ function HodokuApp() {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [contextMenuStatus, setContextMenuStatus] =
     useState<ContextMenuStatus>(EMPTY_CONTEXT_MENU_STATUS);
+  const [fileAssociationsStatus, setFileAssociationsStatus] =
+    useState<FileAssociationsStatus>(EMPTY_FILE_ASSOCIATIONS_STATUS);
   const [passwordsBase, setPasswordsBase] = useState<string[]>([]);
   const passwordsBaseRef = useRef<string[]>([]);
   const lastPersistedPasswordsRef = useRef<string[]>([]);
@@ -190,19 +203,28 @@ function HodokuApp() {
   useEffect(() => {
     let mounted = true;
     const init = async () => {
-      const [info, loadedSettings, loadedPasswords, snapshot, menuStatus, pendingBrowse] =
-        await Promise.all([
-          api.appInfo(),
-          api.getSettings(),
-          api.getPasswords(),
-          api.queueSnapshot(),
-          api.contextMenuStatus(),
-          api.takePendingBrowse(),
-        ]);
+      const [
+        info,
+        loadedSettings,
+        loadedPasswords,
+        snapshot,
+        menuStatus,
+        assocStatus,
+        pendingBrowse,
+      ] = await Promise.all([
+        api.appInfo(),
+        api.getSettings(),
+        api.getPasswords(),
+        api.queueSnapshot(),
+        api.contextMenuStatus(),
+        api.fileAssociationsStatus(),
+        api.takePendingBrowse(),
+      ]);
       if (!mounted) return;
       setAppInfo(info);
       setSettings(loadedSettings);
       setContextMenuStatus(menuStatus);
+      setFileAssociationsStatus(assocStatus);
       applyTheme(loadedSettings.appearance.theme);
       applyBackdrop(loadedSettings.appearance.backdrop);
       passwordsBaseRef.current = loadedPasswords.passwords;
@@ -289,6 +311,9 @@ function HodokuApp() {
       setSettings(saved);
       if (saved.contextMenu !== previous.contextMenu) {
         setContextMenuStatus(await api.contextMenuStatus());
+      }
+      if (saved.fileAssociations.enabled !== previous.fileAssociations.enabled) {
+        setFileAssociationsStatus(await api.fileAssociationsStatus());
       }
     } catch {
       setSettings(previous);
@@ -548,10 +573,19 @@ function HodokuApp() {
                 appInfo={appInfo}
                 settings={settings}
                 contextMenuStatus={contextMenuStatus}
+                fileAssociationsStatus={fileAssociationsStatus}
                 passwordsBase={passwordsBase}
                 passwordsPath={passwordsPath}
                 onSaveSettings={handleSaveSettings}
                 onSavePasswords={handleSavePasswords}
+                onOpenDefaultApps={() => {
+                  void api.openDefaultAppsSettings().catch(() => {
+                    toast.show({
+                      tone: "error",
+                      title: strings.settings.openDefaultAppsErrorToast,
+                    });
+                  });
+                }}
                 onOpenDataFolder={() => void api.openDataFolder()}
                 onOpenPasswordsFolder={() => void api.openPasswordsFolder()}
                 onOpenWhatsNew={() => setWhatsNewOpen(true)}
@@ -669,7 +703,7 @@ function HodokuApp() {
         appName={strings.appName}
         appIcon={<img src="/favicon.svg" alt="" className="size-10 rounded-[8px]" />}
         repoUrl="https://github.com/Fuzen777/Hodoku"
-        currentVersion={appInfo?.version ?? "0.1.22"}
+        currentVersion={appInfo?.version ?? "0.1.24"}
         releases={[]}
         onOpenExternal={(url) => void openUrl(url)}
         onClose={() => setWhatsNewOpen(false)}
@@ -682,7 +716,7 @@ function HodokuApp() {
           appName={strings.appName}
           appIcon={<img src="/favicon.svg" alt="" className="size-10 rounded-[8px]" />}
           repoUrl="https://github.com/Fuzen777/Hodoku"
-          currentVersion={appInfo?.version ?? "0.1.22"}
+          currentVersion={appInfo?.version ?? "0.1.24"}
           releases={updater.offerReleases}
           offer={updater.offerState}
           onInstallUpdate={() => {

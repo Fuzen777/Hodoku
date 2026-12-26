@@ -2,7 +2,7 @@
   "schema_version": 1,
   "name": "Hodoku",
   "prefix": "HODO",
-  "next_id": 30,
+  "next_id": 46,
   "default_template": null,
   "types": [
     {
@@ -121,6 +121,12 @@
     }
   ],
   "templates": [],
+  "subprojects": [
+    {
+      "id": "archive-browser",
+      "name": "Archive Browser"
+    }
+  ],
   "icon": "file:folder-icon.ico",
   "color": "violet"
 }
