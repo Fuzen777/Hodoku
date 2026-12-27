@@ -33,9 +33,11 @@ const KEY_OWNER_VALUE: &str = "HodokuExe";
 const FILE_EXTS_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts";
 
 /// Everyday archive and first-volume split formats pre-selected by the **Common** preset.
-pub const COMMON_EXTENSIONS: &[&str] = &[
-    ".zip", ".rar", ".7z", ".tar", ".gz", ".tgz", ".bz2", ".tbz2", ".xz", ".txz", ".zst", ".tzst",
-    ".001", ".r00", ".z01",
+pub const COMMON_EXTENSIONS: &[&str] = &[".zip", ".rar", ".7z", ".001", ".r00", ".z01"];
+
+/// Unix and compressed tarball formats included in the **Extended** preset alongside **Common**.
+pub const UNIX_COMPRESSED_EXTENSIONS: &[&str] = &[
+    ".tar", ".gz", ".tgz", ".bz2", ".tbz2", ".xz", ".txz", ".zst", ".tzst",
 ];
 
 /// Comic-archive and disk-image formats grouped separately from everyday archives.
@@ -46,6 +48,7 @@ pub const COMICS_AND_IMAGES_EXTENSIONS: &[&str] = &[".cbz", ".cbr", ".iso", ".ca
 #[serde(rename_all = "camelCase")]
 pub enum ExtensionGroup {
     Common,
+    UnixCompressed,
     ComicsAndImages,
     Rare,
 }
@@ -365,8 +368,8 @@ fn inspect_extension(
     }
 }
 
-/// Returns all 31 supported single-dot extensions partitioned into Common, Comics & Disk Images,
-/// and Rare & Legacy groups without duplicates.
+/// Returns all 31 supported single-dot extensions partitioned into Common, Unix & Compressed,
+/// Comics & Disk Images, and Rare & Legacy groups without duplicates.
 pub fn grouped_extensions() -> Vec<(&'static str, ExtensionGroup)> {
     let all = context_menu_extensions();
     let mut out = Vec::with_capacity(all.len());
@@ -375,13 +378,24 @@ pub fn grouped_extensions() -> Vec<(&'static str, ExtensionGroup)> {
             out.push((ext, ExtensionGroup::Common));
         }
     }
-    for &ext in COMICS_AND_IMAGES_EXTENSIONS {
+    for &ext in UNIX_COMPRESSED_EXTENSIONS {
         if all.contains(&ext) && !COMMON_EXTENSIONS.contains(&ext) {
+            out.push((ext, ExtensionGroup::UnixCompressed));
+        }
+    }
+    for &ext in COMICS_AND_IMAGES_EXTENSIONS {
+        if all.contains(&ext)
+            && !COMMON_EXTENSIONS.contains(&ext)
+            && !UNIX_COMPRESSED_EXTENSIONS.contains(&ext)
+        {
             out.push((ext, ExtensionGroup::ComicsAndImages));
         }
     }
     for ext in all {
-        if !COMMON_EXTENSIONS.contains(&ext) && !COMICS_AND_IMAGES_EXTENSIONS.contains(&ext) {
+        if !COMMON_EXTENSIONS.contains(&ext)
+            && !UNIX_COMPRESSED_EXTENSIONS.contains(&ext)
+            && !COMICS_AND_IMAGES_EXTENSIONS.contains(&ext)
+        {
             out.push((ext, ExtensionGroup::Rare));
         }
     }
@@ -640,6 +654,10 @@ mod tests {
             .iter()
             .filter(|(_, group)| *group == ExtensionGroup::Common)
             .count();
+        let unix_count = grouped
+            .iter()
+            .filter(|(_, group)| *group == ExtensionGroup::UnixCompressed)
+            .count();
         let comics_count = grouped
             .iter()
             .filter(|(_, group)| *group == ExtensionGroup::ComicsAndImages)
@@ -649,7 +667,8 @@ mod tests {
             .filter(|(_, group)| *group == ExtensionGroup::Rare)
             .count();
 
-        assert_eq!(common_count, 15);
+        assert_eq!(common_count, 6);
+        assert_eq!(unix_count, 9);
         assert_eq!(comics_count, 4);
         assert_eq!(rare_count, 12);
 
@@ -711,8 +730,10 @@ mod tests {
             assert_eq!(reg.get(&ext_key(ext), "").as_deref(), Some(PROG_ID));
         }
 
-        // Unselected rare / comic formats are not registered.
-        for ext in [".cbz", ".cbr", ".iso", ".arj", ".deb"] {
+        // Unselected Unix, comic, and rare formats are not registered.
+        for ext in [
+            ".tar", ".gz", ".bz2", ".cbz", ".cbr", ".iso", ".arj", ".deb",
+        ] {
             assert_eq!(reg.get(CAPABILITIES_ASSOC_KEY, ext), None);
             assert_eq!(
                 reg.get(&format!(r"{APP_EXEC_KEY}\SupportedTypes"), ext),

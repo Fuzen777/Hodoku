@@ -68,8 +68,16 @@
       "author": "Gemini",
       "author_type": "agent",
       "ran_at": "2026-12-27T01:18:36Z"
+    },
+    {
+      "id": "a8a4f815-5404-41f9-bb5e-6a345f0fde3c",
+      "result": "passed",
+      "evidence": "Preset tier split at v0.2.1: Common (6), Extended (15 = Common + Unix & Compressed), All (31), None (0), Unix & Compressed moved into More Formats (25) with per-group Select All / Clear toggles. Passed cargo fmt, clippy (-D warnings), cargo test (95 core + 3 desktop + 1 CLI), npm run check (46/46 Vitest), and npm run build.",
+      "author": "Gemini",
+      "author_type": "agent",
+      "ran_at": "2026-12-27T05:59:42Z"
     }
   ],
   "created_at": "2026-12-27T00:43:15Z",
-  "updated_at": "2026-12-27T01:18:36Z"
+  "updated_at": "2026-12-27T05:59:42Z"
 }

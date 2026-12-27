@@ -52,7 +52,7 @@ export interface ContextMenuStatus {
 
 export type OpenAction = "browse" | "stage" | "extract";
 
-export type ExtensionGroup = "common" | "comicsAndImages" | "rare";
+export type ExtensionGroup = "common" | "unixCompressed" | "comicsAndImages" | "rare";
 
 export type ExtensionOwnerKind = "hodoku" | "hodokuDirect" | "other" | "unclaimed";
 

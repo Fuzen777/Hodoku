@@ -130,25 +130,32 @@ export function FileAssociationsPicker({
   const selectedSet = useMemo(() => new Set(selectedExtensions), [selectedExtensions]);
   const isRegistered = status.registered && selectedExtensions.length > 0;
 
-  const { commonItems, comicsItems, rareItems, allExts, commonExts } = useMemo(() => {
-    const common: ExtensionAssociationStatus[] = [];
-    const comics: ExtensionAssociationStatus[] = [];
-    const rare: ExtensionAssociationStatus[] = [];
-    const all: string[] = [];
-    for (const item of status.extensions) {
-      all.push(item.extension);
-      if (item.group === "common") common.push(item);
-      else if (item.group === "comicsAndImages") comics.push(item);
-      else rare.push(item);
-    }
-    return {
-      commonItems: common,
-      comicsItems: comics,
-      rareItems: rare,
-      allExts: all,
-      commonExts: common.map((item) => item.extension),
-    };
-  }, [status.extensions]);
+  const { commonItems, unixItems, comicsItems, rareItems, allExts, commonExts, extendedExts } =
+    useMemo(() => {
+      const common: ExtensionAssociationStatus[] = [];
+      const unix: ExtensionAssociationStatus[] = [];
+      const comics: ExtensionAssociationStatus[] = [];
+      const rare: ExtensionAssociationStatus[] = [];
+      const all: string[] = [];
+      for (const item of status.extensions) {
+        all.push(item.extension);
+        if (item.group === "common") common.push(item);
+        else if (item.group === "unixCompressed") unix.push(item);
+        else if (item.group === "comicsAndImages") comics.push(item);
+        else rare.push(item);
+      }
+      const cExts = common.map((item) => item.extension);
+      const uExts = unix.map((item) => item.extension);
+      return {
+        commonItems: common,
+        unixItems: unix,
+        comicsItems: comics,
+        rareItems: rare,
+        allExts: all,
+        commonExts: cExts,
+        extendedExts: [...cExts, ...uExts],
+      };
+    }, [status.extensions]);
 
   const summary = useMemo(() => {
     let activeCount = 0;
@@ -172,11 +179,16 @@ export function FileAssociationsPicker({
 
   const effectiveFilterPending = filterPending && summary.needsWindowsCount > 0;
   const isCommonPreset = commonExts.length > 0 && sameExtensionSet(selectedSet, commonExts);
+  const isExtendedPreset =
+    extendedExts.length > 0 && sameExtensionSet(selectedSet, extendedExts);
   const isAllPreset = allExts.length > 0 && sameExtensionSet(selectedSet, allExts);
   const isNonePreset = selectedExtensions.length === 0;
 
   const extraSelectedCount = useMemo(() => {
     let count = 0;
+    for (const item of unixItems) {
+      if (selectedSet.has(item.extension)) count += 1;
+    }
     for (const item of comicsItems) {
       if (selectedSet.has(item.extension)) count += 1;
     }
@@ -184,7 +196,7 @@ export function FileAssociationsPicker({
       if (selectedSet.has(item.extension)) count += 1;
     }
     return count;
-  }, [comicsItems, rareItems, selectedSet]);
+  }, [unixItems, comicsItems, rareItems, selectedSet]);
 
   const toggleExtension = (ext: string) => {
     const next = new Set(selectedSet);
@@ -196,9 +208,20 @@ export function FileAssociationsPicker({
     onChangeExtensions(Array.from(next).sort());
   };
 
-  const applyPreset = (preset: "common" | "all" | "none") => {
+  const toggleGroup = (exts: readonly string[], selectAll: boolean) => {
+    const next = new Set(selectedSet);
+    for (const ext of exts) {
+      if (selectAll) next.add(ext);
+      else next.delete(ext);
+    }
+    onChangeExtensions(Array.from(next).sort());
+  };
+
+  const applyPreset = (preset: "common" | "extended" | "all" | "none") => {
     if (preset === "common") {
       onChangeExtensions([...commonExts].sort());
+    } else if (preset === "extended") {
+      onChangeExtensions([...extendedExts].sort());
     } else if (preset === "all") {
       onChangeExtensions([...allExts].sort());
     } else {
@@ -254,10 +277,65 @@ export function FileAssociationsPicker({
   };
 
   const visibleCommon = commonItems.map(renderRow).filter(Boolean);
+  const unixRows = unixItems.map(renderRow).filter(Boolean);
   const comicsRows = comicsItems.map(renderRow).filter(Boolean);
   const rareRows = rareItems.map(renderRow).filter(Boolean);
-  const hasVisibleExtras = comicsRows.length > 0 || rareRows.length > 0;
+  const extraGroups = [
+    {
+      key: "unix",
+      label: strings.settings.fileAssociationsGroupUnix,
+      items: unixItems,
+      rows: unixRows,
+    },
+    {
+      key: "comics",
+      label: strings.settings.fileAssociationsGroupComics,
+      items: comicsItems,
+      rows: comicsRows,
+    },
+    {
+      key: "rare",
+      label: strings.settings.fileAssociationsGroupRare,
+      items: rareItems,
+      rows: rareRows,
+    },
+  ];
+  const hasVisibleExtras = extraGroups.some((group) => group.rows.length > 0);
   const openDefaultAppsDisabled = !status.registered || selectedExtensions.length === 0;
+
+  const renderExtraGroups = (showGroupActions: boolean) => (
+    <div className="flex flex-col gap-2.5">
+      {extraGroups.map((group) => {
+        if (group.rows.length === 0) return null;
+        const groupExts = group.items.map((item) => item.extension);
+        const allSelected =
+          groupExts.length > 0 && groupExts.every((ext) => selectedSet.has(ext));
+        const actionLabel = allSelected
+          ? strings.settings.fileAssociationsGroupClear
+          : strings.settings.fileAssociationsGroupSelectAll;
+        return (
+          <div key={group.key} className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-fg-muted">{group.label}</span>
+              {showGroupActions && (
+                <button
+                  type="button"
+                  aria-label={`${actionLabel} ${group.label}`}
+                  onClick={() => toggleGroup(groupExts, !allSelected)}
+                  className="rounded-[4px] px-1.5 py-px text-[11px] font-medium text-fg-secondary hover:bg-control hover:text-fg cursor-pointer"
+                >
+                  {actionLabel}
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-1.5">
+              {group.rows}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
 
   const presetButtonClass = (active: boolean) =>
     `inline-flex h-6 items-center whitespace-nowrap rounded-[5px] border px-2 text-[11px] font-medium cursor-pointer transition-colors ${
@@ -327,6 +405,15 @@ export function FileAssociationsPicker({
           </button>
           <button
             type="button"
+            className={presetButtonClass(isExtendedPreset)}
+            aria-pressed={isExtendedPreset}
+            data-tooltip={strings.settings.fileAssociationsPresetExtendedTooltip}
+            onClick={() => applyPreset("extended")}
+          >
+            {strings.settings.fileAssociationsPresetExtended}
+          </button>
+          <button
+            type="button"
             className={presetButtonClass(isAllPreset)}
             aria-pressed={isAllPreset}
             data-tooltip={strings.settings.fileAssociationsPresetAllTooltip}
@@ -378,7 +465,11 @@ export function FileAssociationsPicker({
                 showMore ? "rotate-90" : ""
               }`}
             />
-            <span>{strings.settings.fileAssociationsMoreFormats(comicsItems.length + rareItems.length)}</span>
+            <span>
+              {strings.settings.fileAssociationsMoreFormats(
+                unixItems.length + comicsItems.length + rareItems.length,
+              )}
+            </span>
             {extraSelectedCount > 0 && (
               <span className="rounded-full bg-[color-mix(in_srgb,var(--color-accent-fill)_18%,transparent)] px-1.5 py-px text-[10.5px] font-medium tabular-nums text-accent">
                 {strings.settings.fileAssociationsExtraSelected(extraSelectedCount)}
@@ -386,56 +477,10 @@ export function FileAssociationsPicker({
             )}
           </button>
 
-          {showMore && (
-            <div className="flex flex-col gap-2.5">
-              {comicsRows.length > 0 && (
-                <div className="flex flex-col gap-1.5">
-                  <span className="text-[11px] font-semibold text-fg-muted">
-                    {strings.settings.fileAssociationsGroupComics}
-                  </span>
-                  <div className="grid grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-1.5">
-                    {comicsRows}
-                  </div>
-                </div>
-              )}
-              {rareRows.length > 0 && (
-                <div className="flex flex-col gap-1.5">
-                  <span className="text-[11px] font-semibold text-fg-muted">
-                    {strings.settings.fileAssociationsGroupRare}
-                  </span>
-                  <div className="grid grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-1.5">
-                    {rareRows}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+          {showMore && renderExtraGroups(true)}
         </>
       ) : (
-        hasVisibleExtras && (
-          <div className="flex flex-col gap-2.5">
-            {comicsRows.length > 0 && (
-              <div className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-semibold text-fg-muted">
-                  {strings.settings.fileAssociationsGroupComics}
-                </span>
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-1.5">
-                  {comicsRows}
-                </div>
-              </div>
-            )}
-            {rareRows.length > 0 && (
-              <div className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-semibold text-fg-muted">
-                  {strings.settings.fileAssociationsGroupRare}
-                </span>
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-1.5">
-                  {rareRows}
-                </div>
-              </div>
-            )}
-          </div>
-        )
+        hasVisibleExtras && renderExtraGroups(false)
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-line-soft pt-3">

@@ -246,7 +246,10 @@ export const strings = {
     fileAssociationsOwnedElsewhere: (path: string) =>
       `Currently registered to another copy: ${path}`,
     fileAssociationsPresetCommon: "Common",
-    fileAssociationsPresetCommonTooltip: "Select the 15 everyday archive formats.",
+    fileAssociationsPresetCommonTooltip: "Select the 6 everyday archive and split formats.",
+    fileAssociationsPresetExtended: "Extended",
+    fileAssociationsPresetExtendedTooltip:
+      "Select Common plus Unix and compressed tar formats (15 formats).",
     fileAssociationsPresetAll: "All",
     fileAssociationsPresetAllTooltip: "Select all 31 supported formats.",
     fileAssociationsPresetNone: "None",
@@ -257,8 +260,11 @@ export const strings = {
     fileAssociationsRefresh: "Refresh Windows Default Status",
     fileAssociationsMoreFormats: (n: number) => `More Formats (${n})`,
     fileAssociationsExtraSelected: (n: number) => `${n} Selected`,
+    fileAssociationsGroupUnix: "Unix & Compressed",
     fileAssociationsGroupComics: "Comics & Disk Images",
     fileAssociationsGroupRare: "Rare & Legacy",
+    fileAssociationsGroupSelectAll: "Select All",
+    fileAssociationsGroupClear: "Clear",
     fileAssociationsBadgeHodoku: "Hodoku",
     fileAssociationsBadgeInstant: "Instant",
     fileAssociationsBadgeUnclaimed: "No Default",
