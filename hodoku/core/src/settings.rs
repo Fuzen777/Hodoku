@@ -236,16 +236,49 @@ pub enum OpenAction {
 }
 
 /// Per-user Windows Default Apps file-association registration settings.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct FileAssociationsSettings {
     /// `None` follows install mode: enabled for installed copies, disabled for portable copies.
     pub enabled: Option<bool>,
+    /// Explicit chosen extensions (lowercase with leading dot). When `None`, resolves to
+    /// `COMMON_EXTENSIONS` union any already-owned Hodoku extensions (or empty when disabled).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extensions: Option<Vec<String>>,
 }
 
 impl FileAssociationsSettings {
     pub fn is_enabled(&self, portable: bool) -> bool {
-        self.enabled.unwrap_or(!portable)
+        match &self.extensions {
+            Some(exts) => !exts.is_empty(),
+            None => self.enabled.unwrap_or(!portable),
+        }
+    }
+
+    pub fn normalized(mut self) -> Self {
+        if let Some(exts) = self.extensions {
+            let valid = crate::unpack::context_menu_extensions();
+            let mut out = Vec::with_capacity(exts.len());
+            for raw in exts {
+                let trimmed = raw.trim().to_lowercase();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                let with_dot = if trimmed.starts_with('.') {
+                    trimmed
+                } else {
+                    format!(".{trimmed}")
+                };
+                if valid.contains(&with_dot.as_str()) {
+                    out.push(with_dot);
+                }
+            }
+            out.sort_unstable();
+            out.dedup();
+            self.enabled = Some(!out.is_empty());
+            self.extensions = Some(out);
+        }
+        self
     }
 }
 
@@ -304,6 +337,7 @@ impl Settings {
             .min(MAX_PASSWORD_PROMPT_TIMEOUT_SECS);
         self.drive_concurrency = self.drive_concurrency.min(MAX_DRIVE_CONCURRENCY);
         self.context_menu = self.context_menu.normalized();
+        self.file_associations = self.file_associations.normalized();
         self
     }
 }
@@ -540,6 +574,7 @@ mod tests {
             open_action: OpenAction::Extract,
             file_associations: FileAssociationsSettings {
                 enabled: Some(true),
+                extensions: None,
             },
             ..Default::default()
         })
@@ -547,6 +582,34 @@ mod tests {
         let parsed: Settings = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed.open_action, OpenAction::Extract);
         assert_eq!(parsed.file_associations.enabled, Some(true));
+        assert_eq!(parsed.file_associations.extensions, None);
         assert!(parsed.file_associations.is_enabled(true));
+
+        let normalized = FileAssociationsSettings {
+            enabled: None,
+            extensions: Some(vec![
+                " ZIP ".into(),
+                ".zip".into(),
+                ".7z".into(),
+                ".bogus".into(),
+                "".into(),
+            ]),
+        }
+        .normalized();
+        assert_eq!(normalized.enabled, Some(true));
+        assert_eq!(
+            normalized.extensions,
+            Some(vec![".7z".to_owned(), ".zip".to_owned()])
+        );
+        assert!(normalized.is_enabled(true));
+
+        let empty = FileAssociationsSettings {
+            enabled: Some(true),
+            extensions: Some(vec![]),
+        }
+        .normalized();
+        assert_eq!(empty.enabled, Some(false));
+        assert!(!empty.is_enabled(false));
+        assert!(!empty.is_enabled(true));
     }
 }

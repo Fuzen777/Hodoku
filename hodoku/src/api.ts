@@ -25,7 +25,7 @@ export function isTauri(): boolean {
 }
 
 const DEFAULT_APP_INFO: AppInfo = {
-  version: "0.1.29",
+  version: "0.1.31",
   portable: false,
   installStatus: "other",
   dataLocation: "appdata",
@@ -78,6 +78,8 @@ const DEFAULT_FILE_ASSOCIATIONS_STATUS: FileAssociationsStatus = {
   registered: false,
   ownedByThisCopy: false,
   holderPath: null,
+  effectiveExtensions: [],
+  extensions: [],
 };
 
 const EMPTY_QUEUE: QueueSnapshot = { staged: [], jobs: [] };

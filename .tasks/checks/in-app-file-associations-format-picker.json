@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "id": "in-app-file-associations-format-picker",
+  "title": "In-App File Associations Format Picker",
+  "sections": {
+    "main": [
+      {
+        "header": "In-App Format Picker & Presets",
+        "items": [
+          {
+            "id": "m-1",
+            "text": "Open Settings → File Associations.",
+            "expected": "Shows the multi-column checklist with inline owner badges (Hodoku/Instant green, other app amber when checked, muted owner/Unclaimed when unchecked), live summary pills, Common/All/None presets, collapsible More Formats, and no separate master checkbox."
+          },
+          {
+            "id": "m-2",
+            "text": "Click Common (or toggle an unclaimed extension such as .r00 / .z01).",
+            "expected": "Unclaimed extensions (such as .r00 or .z01) immediately show Instant and claim per-user HKCU\\Software\\Classes\\<ext> without opening Windows Settings."
+          },
+          {
+            "id": "m-3",
+            "text": "Click Open Windows Default Apps.",
+            "expected": "Windows Settings opens listing only your selected extensions instead of all 31 formats."
+          },
+          {
+            "id": "m-4",
+            "text": "Assign one pending extension (such as .gz) to Hodoku in Windows Settings and return to Hodoku.",
+            "expected": "Switching back to Hodoku refreshes ownership badges and summary counts automatically; the manual Refresh button also updates live state."
+          }
+        ]
+      },
+      {
+        "header": "Filter & Cleanup",
+        "items": [
+          {
+            "id": "m-5",
+            "text": "Click the Needs Windows (N) filter pill when pending formats exist.",
+            "expected": "Displays only checked formats owned by another app (including checked Comics & Disk Images or Rare formats) and hides once zero formats need Windows."
+          },
+          {
+            "id": "m-6",
+            "text": "Click None.",
+            "expected": "Hodoku's Default Apps registration and Hodoku-owned direct HKCU overrides are removed, Open Windows Default Apps disables, and other apps' defaults plus the right-click context menu stay untouched."
+          }
+        ]
+      }
+    ],
+    "sub": []
+  },
+  "steps": "",
+  "expected": "",
+  "tasks": [
+    "HODO-048"
+  ],
+  "runs": [
+    {
+      "id": "6e4dac79-780b-42fd-a89a-8a06b4f40bb4",
+      "result": "passed",
+      "evidence": "Passed at v0.1.31: cargo fmt --all, cargo clippy --workspace --all-targets -- -D warnings, cargo test --workspace (94 core incl. 7 file_associations unit tests + HKLM/UserChoiceLatest/direct-claim/cleanup/migration + settings normalization tests, 3 desktop, 1 CLI), npm run check (tsc -b, eslint --max-warnings 0, 42/42 Vitest incl. FileAssociationsPicker.test.tsx and updated App.test.tsx), and npm run build. Live Windows Settings filtering, instant claim opening, and focus refresh left for human check.",
+      "author": "Gemini",
+      "author_type": "agent",
+      "ran_at": "2026-12-27T00:43:15Z"
+    }
+  ],
+  "created_at": "2026-12-27T00:43:15Z",
+  "updated_at": "2026-12-27T00:43:15Z"
+}

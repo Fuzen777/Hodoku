@@ -1,4 +1,4 @@
-import { ExternalLink, FolderOpen } from "lucide-react";
+import { FolderOpen } from "lucide-react";
 import {
   DataLocationRow,
   WhatsNewAboutCard,
@@ -17,6 +17,7 @@ import type {
   WindowBackdrop,
 } from "../types";
 import { Button } from "./Button";
+import { FileAssociationsPicker } from "./FileAssociationsPicker";
 import { NumberStepper } from "./NumberStepper";
 import { PasswordPills } from "./PasswordPills";
 import { SegmentedControl } from "./SegmentedControl";
@@ -30,6 +31,7 @@ export interface SettingsViewProps {
   passwordsPath: string;
   onSaveSettings: (next: Settings) => Promise<void>;
   onSavePasswords: (next: string[]) => Promise<boolean>;
+  onRefreshFileAssociations: () => void;
   onOpenDefaultApps: () => void;
   onOpenDataFolder: () => void;
   onOpenPasswordsFolder: () => void;
@@ -102,6 +104,7 @@ export function SettingsView({
   passwordsPath,
   onSaveSettings,
   onSavePasswords,
+  onRefreshFileAssociations,
   onOpenDefaultApps,
   onOpenDataFolder,
   onOpenPasswordsFolder,
@@ -276,30 +279,6 @@ export function SettingsView({
           </span>
         </div>
 
-        <label className="flex items-start justify-between gap-4 cursor-pointer select-none">
-          <span className="flex flex-col">
-            <span className="text-sm text-fg">{strings.settings.fileAssociationsEnabled}</span>
-            <span className="text-xs text-fg-muted">
-              {appInfo.portable
-                ? strings.settings.fileAssociationsEnabledHintPortable
-                : strings.settings.fileAssociationsEnabledHintInstalled}
-            </span>
-          </span>
-          <input
-            type="checkbox"
-            checked={settings.fileAssociations.enabled ?? !appInfo.portable}
-            onChange={(event) =>
-              update({
-                fileAssociations: {
-                  ...settings.fileAssociations,
-                  enabled: event.target.checked,
-                },
-              })
-            }
-            className="mt-1 size-4 accent-[var(--color-accent-fill)] cursor-pointer"
-          />
-        </label>
-
         {fileAssociationsStatus.registered &&
           !fileAssociationsStatus.ownedByThisCopy &&
           fileAssociationsStatus.holderPath && (
@@ -308,27 +287,22 @@ export function SettingsView({
             </p>
           )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="text-xs text-fg-muted">{strings.settings.openDefaultAppsHint}</span>
-          <span
-            className="inline-flex"
-            data-tooltip={
-              !fileAssociationsStatus.registered
-                ? strings.settings.openDefaultAppsDisabledHint
-                : undefined
-            }
-          >
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={!fileAssociationsStatus.registered}
-              onClick={onOpenDefaultApps}
-            >
-              <ExternalLink className="size-3.5" />
-              {strings.settings.openDefaultApps}
-            </Button>
-          </span>
-        </div>
+        <FileAssociationsPicker
+          selectedExtensions={
+            settings.fileAssociations.extensions ?? fileAssociationsStatus.effectiveExtensions
+          }
+          status={fileAssociationsStatus}
+          onChangeExtensions={(extensions) =>
+            update({
+              fileAssociations: {
+                enabled: extensions.length > 0,
+                extensions,
+              },
+            })
+          }
+          onRefreshStatus={onRefreshFileAssociations}
+          onOpenDefaultApps={onOpenDefaultApps}
+        />
       </section>
 
       <section className="rounded-[12px] border border-line bg-surface p-4 flex flex-col gap-3">

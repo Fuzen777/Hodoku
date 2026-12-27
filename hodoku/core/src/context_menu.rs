@@ -38,6 +38,9 @@ pub struct ContextMenuStatus {
 /// touching the live Windows registry.
 pub trait Registry: Send + Sync {
     fn get(&self, key: &str, name: &str) -> Option<String>;
+    fn get_hklm(&self, _key: &str, _name: &str) -> Option<String> {
+        None
+    }
     fn key_exists(&self, key: &str) -> bool;
     fn is_empty(&self, key: &str) -> bool;
     fn list_subkeys(&self, key: &str) -> Vec<String>;
@@ -329,9 +332,10 @@ mod windows {
         ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS,
     };
     use windows_sys::Win32::System::Registry::{
-        HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ,
-        RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegEnumKeyExW,
-        RegGetValueW, RegOpenKeyExW, RegQueryInfoKeyW, RegSetValueExW,
+        HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE, REG_DWORD,
+        REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW,
+        RegDeleteKeyValueW, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, RegQueryInfoKeyW,
+        RegSetValueExW,
     };
     use windows_sys::Win32::UI::Shell::{
         SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify, SHDeleteKeyW,
@@ -371,41 +375,49 @@ mod windows {
         }
     }
 
+    fn get_reg_sz(root: HKEY, key: &str, name: &str) -> Option<String> {
+        let key = wide(key);
+        let name = wide(name);
+        let mut size = 0u32;
+        // SAFETY: `key` and `name` are NUL-terminated and live through both calls.
+        unsafe {
+            let status = RegGetValueW(
+                root,
+                key.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_SZ,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut size,
+            );
+            if status != ERROR_SUCCESS {
+                return None;
+            }
+            let mut data = vec![0u16; (size as usize).div_ceil(2)];
+            let status = RegGetValueW(
+                root,
+                key.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_SZ,
+                ptr::null_mut(),
+                data.as_mut_ptr().cast(),
+                &mut size,
+            );
+            if status != ERROR_SUCCESS {
+                return None;
+            }
+            let text: Vec<u16> = data.into_iter().take_while(|&c| c != 0).collect();
+            Some(String::from_utf16_lossy(&text))
+        }
+    }
+
     impl Registry for WindowsRegistry {
         fn get(&self, key: &str, name: &str) -> Option<String> {
-            let key = wide(key);
-            let name = wide(name);
-            let mut size = 0u32;
-            // SAFETY: `key` and `name` are NUL-terminated and live through both calls.
-            unsafe {
-                let status = RegGetValueW(
-                    HKEY_CURRENT_USER,
-                    key.as_ptr(),
-                    name.as_ptr(),
-                    RRF_RT_REG_SZ,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    &mut size,
-                );
-                if status != ERROR_SUCCESS {
-                    return None;
-                }
-                let mut data = vec![0u16; (size as usize).div_ceil(2)];
-                let status = RegGetValueW(
-                    HKEY_CURRENT_USER,
-                    key.as_ptr(),
-                    name.as_ptr(),
-                    RRF_RT_REG_SZ,
-                    ptr::null_mut(),
-                    data.as_mut_ptr().cast(),
-                    &mut size,
-                );
-                if status != ERROR_SUCCESS {
-                    return None;
-                }
-                let text: Vec<u16> = data.into_iter().take_while(|&c| c != 0).collect();
-                Some(String::from_utf16_lossy(&text))
-            }
+            get_reg_sz(HKEY_CURRENT_USER, key, name)
+        }
+
+        fn get_hklm(&self, key: &str, name: &str) -> Option<String> {
+            get_reg_sz(HKEY_LOCAL_MACHINE, key, name)
         }
 
         fn key_exists(&self, key: &str) -> bool {
@@ -612,6 +624,7 @@ mod tests {
     #[derive(Default)]
     pub(crate) struct FakeRegistry {
         keys: Mutex<BTreeMap<String, BTreeMap<String, String>>>,
+        hklm: Mutex<BTreeMap<String, BTreeMap<String, String>>>,
         dwords: Mutex<BTreeMap<String, BTreeMap<String, u32>>>,
         changes: Mutex<u32>,
     }
@@ -621,6 +634,15 @@ mod tests {
             self.keys
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
+        }
+
+        pub(crate) fn set_hklm(&self, key: &str, name: &str, data: &str) {
+            self.hklm
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .entry(key.to_lowercase())
+                .or_default()
+                .insert(name.to_lowercase(), data.to_owned());
         }
 
         fn get_dword(&self, key: &str, name: &str) -> Option<u32> {
@@ -636,6 +658,15 @@ mod tests {
     impl Registry for FakeRegistry {
         fn get(&self, key: &str, name: &str) -> Option<String> {
             self.lock()
+                .get(&key.to_lowercase())?
+                .get(&name.to_lowercase())
+                .cloned()
+        }
+
+        fn get_hklm(&self, key: &str, name: &str) -> Option<String> {
+            self.hklm
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .get(&key.to_lowercase())?
                 .get(&name.to_lowercase())
                 .cloned()

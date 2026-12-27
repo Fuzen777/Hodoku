@@ -953,22 +953,29 @@ fn context_menu_status() -> ContextMenuStatus {
 }
 
 #[tauri::command]
-fn file_associations_status() -> FileAssociationsStatus {
+fn file_associations_status(state: State<'_, Arc<AppState>>) -> FileAssociationsStatus {
+    let settings = state.settings.get();
+    let portable = data_folder::portable_folder().is_some();
     let Ok(exe) = std::env::current_exe() else {
         return FileAssociationsStatus {
             registered: false,
             owned_by_this_copy: false,
             holder_path: None,
+            effective_extensions: Vec::new(),
+            extensions: Vec::new(),
         };
     };
-    file_associations::status(&WindowsRegistry, &exe)
+    file_associations::status(
+        &WindowsRegistry,
+        &exe,
+        &settings.file_associations,
+        portable,
+    )
 }
 
 #[tauri::command]
 fn open_default_apps_settings(app: AppHandle) -> Result<(), String> {
-    let registered = std::env::current_exe()
-        .ok()
-        .is_some_and(|exe| file_associations::status(&WindowsRegistry, &exe).registered);
+    let registered = file_associations::is_registered(&WindowsRegistry);
     if registered
         && app
             .opener()

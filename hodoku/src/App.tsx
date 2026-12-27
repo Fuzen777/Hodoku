@@ -84,6 +84,8 @@ const EMPTY_FILE_ASSOCIATIONS_STATUS: FileAssociationsStatus = {
   registered: false,
   ownedByThisCopy: false,
   holderPath: null,
+  effectiveExtensions: [],
+  extensions: [],
 };
 
 function HodokuApp() {
@@ -145,6 +147,24 @@ function HodokuApp() {
     setBrowseTarget({ path: archivePath, seq: browseSeqRef.current });
     setView("browse");
   }, []);
+
+  const refreshFileAssociations = useCallback(() => {
+    void api.fileAssociationsStatus().then((nextStatus) => {
+      setFileAssociationsStatus(nextStatus);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (view !== "settings") return;
+    refreshFileAssociations();
+    const onFocus = () => {
+      refreshFileAssociations();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [view, refreshFileAssociations]);
 
   useEffect(() => {
     stagedCountRef.current = queue.staged.length;
@@ -316,7 +336,9 @@ function HodokuApp() {
       if (saved.contextMenu !== previous.contextMenu) {
         setContextMenuStatus(await api.contextMenuStatus());
       }
-      if (saved.fileAssociations.enabled !== previous.fileAssociations.enabled) {
+      if (
+        JSON.stringify(saved.fileAssociations) !== JSON.stringify(previous.fileAssociations)
+      ) {
         setFileAssociationsStatus(await api.fileAssociationsStatus());
       }
     } catch {
@@ -582,6 +604,7 @@ function HodokuApp() {
                 passwordsPath={passwordsPath}
                 onSaveSettings={handleSaveSettings}
                 onSavePasswords={handleSavePasswords}
+                onRefreshFileAssociations={refreshFileAssociations}
                 onOpenDefaultApps={() => {
                   void api.openDefaultAppsSettings().catch(() => {
                     toast.show({

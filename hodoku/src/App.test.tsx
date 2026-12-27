@@ -154,11 +154,33 @@ describe("Backdrop options", () => {
           lastRunVersion: null,
         }}
         contextMenuStatus={{ registered: false, ownedByThisCopy: false, holderPath: null }}
-        fileAssociationsStatus={{ registered: false, ownedByThisCopy: false, holderPath: null }}
+        fileAssociationsStatus={{
+          registered: false,
+          ownedByThisCopy: false,
+          holderPath: null,
+          effectiveExtensions: [],
+          extensions: [
+            {
+              extension: ".zip",
+              group: "common",
+              ownerKind: "other",
+              ownerLabel: "Bandizip",
+              canDirectClaim: false,
+            },
+            {
+              extension: ".7z",
+              group: "common",
+              ownerKind: "unclaimed",
+              ownerLabel: null,
+              canDirectClaim: true,
+            },
+          ],
+        }}
         passwordsBase={[]}
         passwordsPath="C:\\Data\\archive-passwords.txt"
         onSaveSettings={onSaveSettings}
         onSavePasswords={async () => true}
+        onRefreshFileAssociations={vi.fn()}
         onOpenDefaultApps={onOpenDefaultApps}
         onOpenDataFolder={vi.fn()}
         onOpenPasswordsFolder={vi.fn()}
@@ -210,10 +232,10 @@ describe("Backdrop options", () => {
       }),
     );
 
-    fireEvent.click(screen.getByRole("checkbox", { name: /Register in Windows Default Apps/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Common" }));
     expect(onSaveSettings).toHaveBeenCalledWith(
       expect.objectContaining({
-        fileAssociations: { enabled: false },
+        fileAssociations: { enabled: true, extensions: [".7z", ".zip"] },
       }),
     );
 
@@ -243,7 +265,7 @@ describe("Backdrop options", () => {
           passwordPromptTimeoutSecs: 15,
           driveConcurrency: 0,
           contextMenu: { enabled: null, useSubmenu: true, entries: [] },
-          fileAssociations: { enabled: null },
+          fileAssociations: { enabled: true, extensions: [".zip"] },
           notifications: { attentionMode: "bringToFront", errorNotifications: true },
           appearance: { theme: "light", backdrop: "solid" },
           whatsNew: { autoOpen: true },
@@ -255,11 +277,22 @@ describe("Backdrop options", () => {
           registered: true,
           ownedByThisCopy: false,
           holderPath: "C:\\Installed\\Hodoku.exe",
+          effectiveExtensions: [".zip"],
+          extensions: [
+            {
+              extension: ".zip",
+              group: "common",
+              ownerKind: "hodoku",
+              ownerLabel: "Hodoku",
+              canDirectClaim: false,
+            },
+          ],
         }}
         passwordsBase={[]}
         passwordsPath="C:\\Data\\archive-passwords.txt"
         onSaveSettings={vi.fn(async () => {})}
         onSavePasswords={async () => true}
+        onRefreshFileAssociations={vi.fn()}
         onOpenDefaultApps={onOpenDefaultApps}
         onOpenDataFolder={vi.fn()}
         onOpenPasswordsFolder={vi.fn()}

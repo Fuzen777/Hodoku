@@ -43,9 +43,11 @@
 
 ## Windows File Associations
 
-- Registers per-user Default Apps metadata under `HKCU` (`Hodoku.Archive` ProgID, `Applications\Hodoku.exe` open handler, `OpenWithProgids`, `Software\Hodoku\Capabilities`, and `RegisteredApplications\Hodoku`) for all supported archive and first-volume split extensions, with no administrator rights required.
-- Defaults ON for installed copies and OFF for portable copies, with a Settings toggle, owned-by-another-copy warning, and ownership-safe cleanup on toggle-off or uninstall (`--remove-handlers`).
-- Provides an **Open Windows Default Apps** button launching `ms-settings:defaultapps?registeredAppUser=Hodoku` (falling back to `ms-settings:defaultapps`) so users can assign Windows 10/11 `UserChoice`-protected extensions.
+- Registers per-user Default Apps metadata under `HKCU` (`Hodoku.Archive` ProgID, `Applications\Hodoku.exe` open handler, `OpenWithProgids`, `Software\Hodoku\Capabilities`, and `RegisteredApplications\Hodoku`) strictly for your selected archive extensions, with no administrator rights required.
+- In-app **File Associations** format picker (multi-column checklist with inline owner badges) offering **Common** (15 everyday archive and first-volume split formats), **All** (all 31 formats), and **None** (unregisters Hodoku) presets, collapsible **Comics & Disk Images** and **Rare & Legacy** groups, and a **Needs Windows** filter pill.
+- Immediately claims checked extensions that have no protected Windows `UserChoice` / `UserChoiceLatest` or other-app per-user default via `HKCU\Software\Classes\<ext>` (showing **Instant**), cleanly removing Hodoku-owned overrides when unchecked or cleared without touching other apps.
+- Shows live per-extension Windows default ownership (refreshing automatically when returning to Hodoku or via the manual **Refresh** button), and provides an **Open Windows Default Apps** button filtered to only your selected extensions so any remaining protected formats take far fewer clicks in Windows Settings.
+- Defaults to **Common** (plus any already-owned Hodoku formats) for installed copies and off (`None`) for portable copies, with an owned-by-another-copy warning and ownership-safe cleanup on uninstall (`--remove-handlers`).
 - Configurable **When Opening an Archive** action in Settings: `Open in Browse` (default; single archive opens in Browse, multiple stage in Extract), `Stage in Extract`, or `Extract Immediately` (using default placement, delete, and quick-job window delay settings).
 
 ## Branding and App Icon
