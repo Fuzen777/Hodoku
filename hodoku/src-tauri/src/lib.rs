@@ -1472,9 +1472,6 @@ fn configure_portable_if_marked(context: &mut tauri::Context) {
 pub fn run() {
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
     let initial_intent = args::parse_args(raw_args.iter().map(String::as_str));
-    if matches!(initial_intent, LaunchIntent::QuitForPublish { .. }) {
-        return;
-    }
     if matches!(initial_intent, LaunchIntent::RemoveHandlers) {
         if let Ok(exe) = std::env::current_exe() {
             let _ = context_menu::unregister(&WindowsRegistry, &exe);
@@ -1521,10 +1518,14 @@ pub fn run() {
     let exit_state_ref = Arc::clone(&shared_state_for_updater);
     let restored_after_update = startup_args.restore_mode;
 
-    let initial_mode = data_folder::resolve(cfg!(debug_assertions), None)
-        .and_then(|dir| SettingsStore::open(dir.join("settings.json")).ok())
-        .map(|store| map_update_mode(store.get().update_mode))
-        .unwrap_or(PluginUpdateMode::Notify);
+    let initial_mode = if matches!(initial_intent, LaunchIntent::QuitForPublish { .. }) {
+        PluginUpdateMode::Manual
+    } else {
+        data_folder::resolve(cfg!(debug_assertions), None)
+            .and_then(|dir| SettingsStore::open(dir.join("settings.json")).ok())
+            .map(|store| map_update_mode(store.get().update_mode))
+            .unwrap_or(PluginUpdateMode::Notify)
+    };
 
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(
@@ -1590,6 +1591,11 @@ pub fn run() {
     updater_builder
         .register(builder)
         .setup(move |app| {
+            // A publish request can race with the original process exiting.
+            if matches!(initial_intent, LaunchIntent::QuitForPublish { .. }) {
+                app.handle().exit(0);
+                return Ok(());
+            }
             let window = app
                 .get_webview_window("main")
                 .expect("tauri.conf.json defines main window");
