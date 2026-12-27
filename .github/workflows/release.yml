@@ -62,10 +62,6 @@ jobs:
         shell: cmd
         run: Scripts\Check.cmd
 
-      - name: Build Hodoku CLI
-        working-directory: hodoku
-        run: cargo build --release --locked -p hodoku-cli
-
       - name: Read this version's changes
         if: ${{ inputs.tag != '' }}
         id: changes
@@ -139,12 +135,19 @@ jobs:
           $stage = Join-Path $env:RUNNER_TEMP "portable-stage"
           if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
           New-Item -ItemType Directory -Path $stage | Out-Null
+          # Copy Hodoku.exe first: on Windows NTFS, building hodoku-cli overwrites hodoku.exe in target\release.
           Copy-Item -LiteralPath $exePath -Destination (Join-Path $stage "Hodoku.exe")
+          Push-Location hodoku
+          cargo build --release --locked -p hodoku-cli
+          $cliExit = $LASTEXITCODE
+          Pop-Location
+          if ($cliExit -ne 0) { throw "Failed to build hodoku-cli ($cliExit)" }
           $cliExe = "hodoku/target/release/hodoku.exe"
-          if (Test-Path $cliExe) {
-            New-Item -ItemType Directory -Path (Join-Path $stage "cli") | Out-Null
-            Copy-Item -LiteralPath $cliExe -Destination (Join-Path $stage "cli\hodoku.exe")
+          if (-not (Test-Path -LiteralPath $cliExe)) {
+            throw "CLI binary not found at $cliExe"
           }
+          New-Item -ItemType Directory -Path (Join-Path $stage "cli") | Out-Null
+          Copy-Item -LiteralPath $cliExe -Destination (Join-Path $stage "cli\hodoku.exe")
           if (Test-Path "hodoku/resources") {
             Copy-Item -Recurse -LiteralPath "hodoku/resources" -Destination (Join-Path $stage "resources")
           }
@@ -212,12 +215,19 @@ jobs:
           $stage = Join-Path $env:RUNNER_TEMP "portable-stage"
           if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
           New-Item -ItemType Directory -Path $stage | Out-Null
+          # Copy Hodoku.exe first: on Windows NTFS, building hodoku-cli overwrites hodoku.exe in target\release.
           Copy-Item -LiteralPath "hodoku/target/release/Hodoku.exe" -Destination (Join-Path $stage "Hodoku.exe")
+          Push-Location hodoku
+          cargo build --release --locked -p hodoku-cli
+          $cliExit = $LASTEXITCODE
+          Pop-Location
+          if ($cliExit -ne 0) { throw "Failed to build hodoku-cli ($cliExit)" }
           $cliExe = "hodoku/target/release/hodoku.exe"
-          if (Test-Path $cliExe) {
-            New-Item -ItemType Directory -Path (Join-Path $stage "cli") | Out-Null
-            Copy-Item -LiteralPath $cliExe -Destination (Join-Path $stage "cli\hodoku.exe")
+          if (-not (Test-Path -LiteralPath $cliExe)) {
+            throw "CLI binary not found at $cliExe"
           }
+          New-Item -ItemType Directory -Path (Join-Path $stage "cli") | Out-Null
+          Copy-Item -LiteralPath $cliExe -Destination (Join-Path $stage "cli\hodoku.exe")
           if (Test-Path "hodoku/resources") {
             Copy-Item -Recurse -LiteralPath "hodoku/resources" -Destination (Join-Path $stage "resources")
           }

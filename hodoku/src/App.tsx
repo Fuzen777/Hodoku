@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
   FolderPlus,
@@ -31,6 +31,11 @@ import { StagedPanel } from "./components/StagedPanel";
 import { UpfrontPasswordCard } from "./components/UpfrontPasswordCard";
 import { strings } from "./strings";
 import { applyBackdrop, applyTheme } from "./theme";
+import {
+  hasUnseenChangelog,
+  loadHodokuChangelog,
+  resolvePostUpdateReleases,
+} from "./whatsNew";
 import type {
   AppInfo,
   ConflictAction,
@@ -107,18 +112,68 @@ function HodokuApp() {
   const [browseTarget, setBrowseTarget] = useState<BrowseTarget | null>(null);
   const browseSeqRef = useRef(0);
   const [dragging, setDragging] = useState(false);
-  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+  const allReleases = useMemo(() => loadHodokuChangelog(), []);
+  const [whatsNewModalMode, setWhatsNewModalMode] = useState<"post-update" | "history" | null>(
+    null,
+  );
+  const [postUpdatePreviousVersion, setPostUpdatePreviousVersion] = useState<string | null>(null);
+  const [updatedFromVersion, setUpdatedFromVersion] = useState<string | null>(null);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const checkedPostUpdateRef = useRef(false);
+  const handledUpdatedFromRef = useRef<string | null>(null);
   const [dataMoveError, setDataMoveError] = useState<string | null>(null);
   const settingsRef = useRef<Settings>(DEFAULT_SETTINGS);
+  const appInfoRef = useRef<AppInfo | null>(null);
 
   useEffect(() => {
     settingsRef.current = settings;
   }, [settings]);
 
+  useEffect(() => {
+    appInfoRef.current = appInfo;
+  }, [appInfo]);
+
+  const markChangelogSeen = useCallback(() => {
+    const version = appInfoRef.current?.version;
+    if (!version || settingsRef.current.lastRunVersion === version) return;
+    const next = { ...settingsRef.current, lastRunVersion: version };
+    settingsRef.current = next;
+    setSettings(next);
+    void api
+      .saveSettings(next)
+      .then((saved) => {
+        settingsRef.current = saved;
+        setSettings(saved);
+      })
+      .catch(() => {
+        // Ignore silent lastRunVersion persistence errors.
+      });
+  }, []);
+
+  const openWhatsNew = useCallback(() => {
+    const version = appInfoRef.current?.version;
+    const previousVersion = settingsRef.current.lastRunVersion ?? updatedFromVersion;
+    if (version && previousVersion) {
+      const unseen = resolvePostUpdateReleases(allReleases, previousVersion, version);
+      if (unseen.length > 0) {
+        setPostUpdatePreviousVersion(previousVersion);
+        setWhatsNewModalMode("post-update");
+        return;
+      }
+    }
+    setWhatsNewModalMode("history");
+  }, [allReleases, updatedFromVersion]);
+
   const updater = useFuzenUpdater({
     onReadyToast: (item) => toast.show(item),
-    onResultToast: (item) => toast.show(item),
-    onOpenWhatsNew: () => setWhatsNewOpen(true),
+    onResultToast: (item, result) => {
+      if (result.outcome === "updated") {
+        setUpdatedFromVersion(result.fromVersion);
+        if (settingsRef.current.whatsNew.autoOpen && allReleases.length > 0) return;
+      }
+      toast.show(item);
+    },
+    onOpenWhatsNew: openWhatsNew,
     onPersistMode: async (mode) => {
       const next = { ...settingsRef.current, updateMode: mode };
       setSettings(next);
@@ -132,6 +187,78 @@ function HodokuApp() {
       }
     },
   });
+
+  useEffect(() => {
+    if (!appInfo || !settingsLoaded) return;
+    const currentVersion = appInfo.version;
+
+    // Handle an explicit post-update handoff from the updater plugin (even if lastRunVersion was null on 0.1.x).
+    if (updatedFromVersion && handledUpdatedFromRef.current !== updatedFromVersion) {
+      handledUpdatedFromRef.current = updatedFromVersion;
+      const unseen = resolvePostUpdateReleases(allReleases, updatedFromVersion, currentVersion);
+      if (unseen.length > 0 && settingsRef.current.whatsNew.autoOpen) {
+        const showPostUpdate = () => {
+          setPostUpdatePreviousVersion(updatedFromVersion);
+          setWhatsNewModalMode("post-update");
+        };
+        if (updater.shouldDeferWhatsNew && !document.hasFocus()) {
+          const onFocus = () => {
+            window.removeEventListener("focus", onFocus);
+            showPostUpdate();
+          };
+          window.addEventListener("focus", onFocus);
+          return () => window.removeEventListener("focus", onFocus);
+        }
+        queueMicrotask(showPostUpdate);
+        return;
+      }
+    }
+
+    if (checkedPostUpdateRef.current) return;
+    checkedPostUpdateRef.current = true;
+    const lastRunVersion = settings.lastRunVersion;
+    if (!lastRunVersion) {
+      // Fresh install: record the current version quietly without popping up What's New.
+      queueMicrotask(markChangelogSeen);
+      return;
+    }
+    const unseen = resolvePostUpdateReleases(allReleases, lastRunVersion, currentVersion);
+    if (unseen.length === 0 || !settings.whatsNew.autoOpen) return;
+
+    const showPostUpdate = () => {
+      setPostUpdatePreviousVersion(lastRunVersion);
+      setWhatsNewModalMode("post-update");
+    };
+    if (updater.shouldDeferWhatsNew && !document.hasFocus()) {
+      const onFocus = () => {
+        window.removeEventListener("focus", onFocus);
+        showPostUpdate();
+      };
+      window.addEventListener("focus", onFocus);
+      return () => window.removeEventListener("focus", onFocus);
+    }
+    queueMicrotask(showPostUpdate);
+  }, [
+    allReleases,
+    appInfo,
+    markChangelogSeen,
+    settings.lastRunVersion,
+    settings.whatsNew.autoOpen,
+    settingsLoaded,
+    updatedFromVersion,
+    updater.shouldDeferWhatsNew,
+  ]);
+
+  const hasUnseenUpdates = useMemo(() => {
+    if (!appInfo) return false;
+    const previousVersion = settings.lastRunVersion ?? updatedFromVersion;
+    return hasUnseenChangelog(allReleases, previousVersion, appInfo.version);
+  }, [allReleases, appInfo, settings.lastRunVersion, updatedFromVersion]);
+
+  const postUpdateReleases = useMemo(() => {
+    if (!appInfo) return [];
+    return resolvePostUpdateReleases(allReleases, postUpdatePreviousVersion, appInfo.version);
+  }, [allReleases, appInfo, postUpdatePreviousVersion]);
 
   const handleMoveData = useCallback(async (toLocal: boolean) => {
     setDataMoveError(null);
@@ -246,7 +373,10 @@ function HodokuApp() {
       ]);
       if (!mounted) return;
       setAppInfo(info);
+      appInfoRef.current = info;
       setSettings(loadedSettings);
+      settingsRef.current = loadedSettings;
+      setSettingsLoaded(true);
       setContextMenuStatus(menuStatus);
       setFileAssociationsStatus(assocStatus);
       applyTheme(loadedSettings.appearance.theme);
@@ -615,7 +745,8 @@ function HodokuApp() {
                 }}
                 onOpenDataFolder={() => void api.openDataFolder()}
                 onOpenPasswordsFolder={() => void api.openPasswordsFolder()}
-                onOpenWhatsNew={() => setWhatsNewOpen(true)}
+                onOpenWhatsNew={openWhatsNew}
+                hasUnseen={hasUnseenUpdates}
                 onMoveData={handleMoveData}
                 dataMoveError={dataMoveError}
                 updater={
@@ -724,17 +855,31 @@ function HodokuApp() {
         </div>
       )}
 
-      <WhatsNewModal
-        open={whatsNewOpen}
-        mode="history"
-        appName={strings.appName}
-        appIcon={<img src="/favicon.svg" alt="" className="size-10 rounded-[8px]" />}
-        repoUrl="https://github.com/Fuzen777/Hodoku"
-        currentVersion={appInfo?.version ?? "0.1.29"}
-        releases={[]}
-        onOpenExternal={(url) => void openUrl(url)}
-        onClose={() => setWhatsNewOpen(false)}
-      />
+      {whatsNewModalMode !== null && (
+        <WhatsNewModal
+          open
+          mode={whatsNewModalMode}
+          appName={strings.appName}
+          appIcon={<img src="/favicon.svg" alt="" className="size-10 rounded-[8px]" />}
+          repoUrl="https://github.com/Fuzen777/Hodoku"
+          currentVersion={appInfo?.version ?? "0.0.0"}
+          previousVersion={whatsNewModalMode === "post-update" ? postUpdatePreviousVersion : null}
+          releases={whatsNewModalMode === "post-update" ? postUpdateReleases : allReleases}
+          onOpenExternal={(url) => void openUrl(url)}
+          onOpenHistory={
+            whatsNewModalMode === "post-update"
+              ? () => {
+                  markChangelogSeen();
+                  setWhatsNewModalMode("history");
+                }
+              : undefined
+          }
+          onClose={() => {
+            markChangelogSeen();
+            setWhatsNewModalMode(null);
+          }}
+        />
+      )}
 
       {updater.offerState && (
         <WhatsNewModal
@@ -743,7 +888,7 @@ function HodokuApp() {
           appName={strings.appName}
           appIcon={<img src="/favicon.svg" alt="" className="size-10 rounded-[8px]" />}
           repoUrl="https://github.com/Fuzen777/Hodoku"
-          currentVersion={appInfo?.version ?? "0.1.29"}
+          currentVersion={appInfo?.version ?? "0.0.0"}
           releases={updater.offerReleases}
           offer={updater.offerState}
           onInstallUpdate={() => {

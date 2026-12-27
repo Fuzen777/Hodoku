@@ -36,6 +36,7 @@ export interface SettingsViewProps {
   onOpenDataFolder: () => void;
   onOpenPasswordsFolder: () => void;
   onOpenWhatsNew: () => void;
+  hasUnseen?: boolean;
   onMoveData?: (toLocal: boolean) => void | Promise<void>;
   dataMoveError?: string | null;
   updater?: AboutUpdaterProps;
@@ -109,6 +110,7 @@ export function SettingsView({
   onOpenDataFolder,
   onOpenPasswordsFolder,
   onOpenWhatsNew,
+  hasUnseen = false,
   onMoveData,
   dataMoveError,
   updater,
@@ -403,7 +405,7 @@ export function SettingsView({
           appName={strings.appName}
           version={appInfo.version}
           autoOpen={settings.whatsNew.autoOpen}
-          hasUnseen={false}
+          hasUnseen={hasUnseen}
           onOpenWhatsNew={onOpenWhatsNew}
           onToggleAutoOpen={(autoOpen) => update({ whatsNew: { autoOpen } })}
           updater={updater}
