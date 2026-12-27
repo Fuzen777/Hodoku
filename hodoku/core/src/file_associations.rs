@@ -13,7 +13,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::context_menu::{Registry, exe_in_command, icon_for, prune_if_empty, same_path};
+use crate::context_menu::{
+    Registry, ShellAssociation, exe_in_command, icon_for, prune_if_empty, same_path,
+};
 use crate::settings::FileAssociationsSettings;
 use crate::unpack::context_menu_extensions;
 
@@ -135,19 +137,31 @@ fn read_friendly_name(registry: &dyn Registry, key: &str, value_name: &str) -> O
         .filter(|value| !value.is_empty() && !value.starts_with('@'))
 }
 
+fn is_windows_builtin_prog_id(prog_id: &str) -> bool {
+    let lower = prog_id.trim().to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "compressedfolder" | "cabfolder" | "archivefolder" | "windows.isofile"
+    ) || lower.starts_with("windows.")
+        || lower.starts_with("explorer.")
+}
+
+fn prog_id_exists(registry: &dyn Registry, prog_id: &str) -> bool {
+    let trimmed = prog_id.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let class_key = format!(r"Software\Classes\{trimmed}");
+    registry.key_exists(&class_key) || registry.key_exists_hklm(&class_key)
+}
+
 fn friendly_owner_name(registry: &dyn Registry, prog_id: &str) -> String {
     let trimmed = prog_id.trim();
     if is_hodoku_prog_id(trimmed) {
         return "Hodoku".to_owned();
     }
 
-    let lower = trimmed.to_ascii_lowercase();
-    if matches!(
-        lower.as_str(),
-        "compressedfolder" | "cabfolder" | "archivefolder" | "windows.isofile"
-    ) || lower.starts_with("windows.")
-        || lower.starts_with("explorer.")
-    {
+    if is_windows_builtin_prog_id(trimmed) {
         return "Windows".to_owned();
     }
 
@@ -187,11 +201,18 @@ fn friendly_owner_name(registry: &dyn Registry, prog_id: &str) -> String {
 }
 
 fn can_direct_claim(registry: &dyn Registry, ext: &str) -> bool {
-    user_choice_prog_id(registry, ext).is_none()
-        && registry
-            .get(&ext_key(ext), "")
-            .filter(|value| !value.trim().is_empty())
-            .is_none_or(|value| value.trim().eq_ignore_ascii_case(PROG_ID))
+    let has_live_user_choice = user_choice_prog_id(registry, ext)
+        .is_some_and(|prog_id| prog_id_exists(registry, &prog_id));
+    if has_live_user_choice {
+        return false;
+    }
+    registry
+        .get(&ext_key(ext), "")
+        .filter(|value| !value.trim().is_empty())
+        .is_none_or(|value| {
+            let trimmed = value.trim();
+            trimmed.eq_ignore_ascii_case(PROG_ID) || !prog_id_exists(registry, trimmed)
+        })
 }
 
 fn inspect_extension(
@@ -199,7 +220,75 @@ fn inspect_extension(
     ext: &str,
     group: ExtensionGroup,
 ) -> ExtensionAssociationStatus {
-    if let Some(prog_id) = user_choice_prog_id(registry, ext) {
+    let can_claim = can_direct_claim(registry, ext);
+
+    match registry.resolve_association(ext) {
+        ShellAssociation::Handler {
+            prog_id,
+            friendly_app_name,
+        } => {
+            let is_hodoku = prog_id.as_deref().is_some_and(is_hodoku_prog_id)
+                || friendly_app_name
+                    .as_deref()
+                    .is_some_and(|name| name.eq_ignore_ascii_case("Hodoku"));
+            if is_hodoku {
+                let is_user_choice = user_choice_prog_id(registry, ext)
+                    .as_deref()
+                    .is_some_and(is_hodoku_prog_id);
+                return ExtensionAssociationStatus {
+                    extension: ext.to_owned(),
+                    group,
+                    owner_kind: if is_user_choice {
+                        ExtensionOwnerKind::Hodoku
+                    } else {
+                        ExtensionOwnerKind::HodokuDirect
+                    },
+                    owner_label: Some("Hodoku".to_owned()),
+                    can_direct_claim: !is_user_choice,
+                };
+            }
+
+            let is_windows = prog_id.as_deref().is_some_and(is_windows_builtin_prog_id)
+                || friendly_app_name
+                    .as_deref()
+                    .is_some_and(|name| name.eq_ignore_ascii_case("Windows Explorer"));
+            let label = if is_windows {
+                "Windows".to_owned()
+            } else {
+                friendly_app_name
+                    .map(|name| name.trim().to_owned())
+                    .filter(|name| !name.is_empty() && !name.starts_with('@'))
+                    .or_else(|| {
+                        prog_id
+                            .as_deref()
+                            .map(|id| friendly_owner_name(registry, id))
+                    })
+                    .unwrap_or_else(|| "Other App".to_owned())
+            };
+
+            return ExtensionAssociationStatus {
+                extension: ext.to_owned(),
+                group,
+                owner_kind: ExtensionOwnerKind::Other,
+                owner_label: Some(label),
+                can_direct_claim: can_claim,
+            };
+        }
+        ShellAssociation::None => {
+            return ExtensionAssociationStatus {
+                extension: ext.to_owned(),
+                group,
+                owner_kind: ExtensionOwnerKind::Unclaimed,
+                owner_label: None,
+                can_direct_claim: can_claim,
+            };
+        }
+        ShellAssociation::FallbackToRegistry => {}
+    }
+
+    if let Some(prog_id) = user_choice_prog_id(registry, ext)
+        && prog_id_exists(registry, &prog_id)
+    {
         return if is_hodoku_prog_id(&prog_id) {
             ExtensionAssociationStatus {
                 extension: ext.to_owned(),
@@ -222,6 +311,7 @@ fn inspect_extension(
     if let Some(prog_id) = registry
         .get(&ext_key(ext), "")
         .filter(|value| !value.trim().is_empty())
+        && prog_id_exists(registry, &prog_id)
     {
         return if is_hodoku_prog_id(&prog_id) {
             ExtensionAssociationStatus {
@@ -245,6 +335,7 @@ fn inspect_extension(
     if let Some(prog_id) = registry
         .get_hklm(&ext_key(ext), "")
         .filter(|value| !value.trim().is_empty())
+        && prog_id_exists(registry, &prog_id)
     {
         return if is_hodoku_prog_id(&prog_id) {
             ExtensionAssociationStatus {
@@ -270,7 +361,7 @@ fn inspect_extension(
         group,
         owner_kind: ExtensionOwnerKind::Unclaimed,
         owner_label: None,
-        can_direct_claim: true,
+        can_direct_claim: can_claim,
     }
 }
 
@@ -319,11 +410,11 @@ pub fn resolve_extensions(
         .map(|ext| (*ext).to_owned())
         .collect();
     for ext in context_menu_extensions() {
-        let owned = user_choice_prog_id(registry, ext).is_some_and(|prog| is_hodoku_prog_id(&prog))
-            || registry
-                .get(&ext_key(ext), "")
-                .is_some_and(|prog| is_hodoku_prog_id(&prog));
-        if owned {
+        let inspected = inspect_extension(registry, ext, ExtensionGroup::Rare);
+        if matches!(
+            inspected.owner_kind,
+            ExtensionOwnerKind::Hodoku | ExtensionOwnerKind::HodokuDirect
+        ) {
             chosen.insert(ext.to_owned());
         }
     }
@@ -647,6 +738,16 @@ mod tests {
         let reg = FakeRegistry::default();
         let exe = Path::new(r"C:\Apps\Hodoku\Hodoku.exe");
 
+        // Register live ProgID classes so they are recognized as installed apps.
+        reg.set(r"Software\Classes\Bandizip.zip", "", "Bandizip ZIP")
+            .unwrap();
+        reg.set(r"Software\Classes\Bandizip.rar", "", "Bandizip RAR")
+            .unwrap();
+        reg.set(r"Software\Classes\PeaZip.TZST", "", "PeaZip TZST")
+            .unwrap();
+        reg.set_hklm(r"Software\Classes\Windows.IsoFile", "", "Disc Image File");
+        reg.set_hklm(r"Software\Classes\CABFolder", "", "Cabinet File");
+
         // UserChoiceLatest on .zip (Bandizip)
         reg.set(
             &format!(r"{FILE_EXTS_KEY}\.zip\UserChoiceLatest\ProgId"),
@@ -736,8 +837,10 @@ mod tests {
         let reg = FakeRegistry::default();
         let exe = Path::new(r"C:\Apps\Hodoku\Hodoku.exe");
 
-        // Pre-existing unrelated OpenWithProgids and HKCU default on .tzst.
+        // Pre-existing unrelated OpenWithProgids and live HKCU default on .tzst.
         reg.set(&open_with_progids_key(".7z"), "Other.Archive", "")
+            .unwrap();
+        reg.set(r"Software\Classes\PeaZip.TZST", "", "PeaZip TZST")
             .unwrap();
         reg.set(&ext_key(".tzst"), "", "PeaZip.TZST").unwrap();
 
@@ -793,6 +896,8 @@ mod tests {
         let reg = FakeRegistry::default();
         let exe = Path::new(r"C:\Apps\Hodoku\Hodoku.exe");
 
+        reg.set(PROG_ID_KEY, "", "Hodoku Archive").unwrap();
+        reg.set(APP_EXEC_KEY, "FriendlyAppName", "Hodoku").unwrap();
         reg.set(
             &format!(r"{FILE_EXTS_KEY}\.zip\UserChoice"),
             "ProgId",
@@ -837,6 +942,7 @@ mod tests {
         assert!(!status(&reg, exe, &defaults, true).registered);
 
         // Legacy enabled: None on installed copy keeps non-Common .cbz already owned by Hodoku.
+        reg.set(PROG_ID_KEY, "", "Hodoku Archive").unwrap();
         reg.set(
             &format!(r"{FILE_EXTS_KEY}\.cbz\UserChoice"),
             "ProgId",
@@ -870,8 +976,10 @@ mod tests {
         let installed = Path::new(r"C:\Apps\Hodoku\Hodoku.exe");
         let portable = Path::new(r"D:\Portable\Hodoku\Hodoku.exe");
 
-        // Unrelated app OpenWithProgids value, non-Hodoku direct claim, and context-menu marker.
+        // Unrelated app OpenWithProgids value, live non-Hodoku direct claim, and context-menu marker.
         reg.set(&open_with_progids_key(".zip"), "OtherApp.Archive", "")
+            .unwrap();
+        reg.set(r"Software\Classes\PeaZip.TZST", "", "PeaZip TZST")
             .unwrap();
         reg.set(&ext_key(".tzst"), "", "PeaZip.TZST").unwrap();
         reg.set(APP_KEY, "ContextMenuExe", r"C:\Apps\Hodoku\Hodoku.exe")
@@ -911,6 +1019,82 @@ mod tests {
             Some(r"C:\Apps\Hodoku\Hodoku.exe")
         );
         assert_eq!(reg.get(APP_KEY, OWNER_VALUE), None);
+    }
+
+    #[test]
+    fn orphaned_uninstalled_progids_do_not_report_phantom_owners_or_block_direct_claim() {
+        let reg = FakeRegistry::default();
+        let exe = Path::new(r"C:\Apps\Hodoku\Hodoku.exe");
+
+        // Uninstalled Bandizip/PeaZip left dead ProgID strings (no Software\Classes\<ProgID>).
+        reg.set(
+            &format!(r"{FILE_EXTS_KEY}\.gz\UserChoice"),
+            "ProgId",
+            "Bandizip.gz",
+        )
+        .unwrap();
+        reg.set(&ext_key(".gz"), "", "PeaZip.GZ").unwrap();
+
+        reg.set(
+            &format!(r"{FILE_EXTS_KEY}\.001\UserChoice"),
+            "ProgId",
+            "Bandizip.001",
+        )
+        .unwrap();
+        reg.set_shell_association(
+            ".001",
+            ShellAssociation::Handler {
+                prog_id: Some(PROG_ID.to_owned()),
+                friendly_app_name: Some("Hodoku".to_owned()),
+            },
+        );
+        reg.set_shell_association(".tgz", ShellAssociation::None);
+        reg.set_shell_association(
+            ".iso",
+            ShellAssociation::Handler {
+                prog_id: Some("Windows.IsoFile".to_owned()),
+                friendly_app_name: Some("Windows Explorer".to_owned()),
+            },
+        );
+
+        let settings = FileAssociationsSettings {
+            enabled: Some(true),
+            extensions: Some(vec![
+                ".gz".into(),
+                ".001".into(),
+                ".tgz".into(),
+                ".iso".into(),
+            ]),
+        };
+
+        // Direct claim replaces dead PeaZip.GZ pointer cleanly on .gz.
+        apply(&reg, exe, &settings, false).unwrap();
+        assert_eq!(reg.get(&ext_key(".gz"), "").as_deref(), Some(PROG_ID));
+
+        let st = status(&reg, exe, &settings, false);
+        let find = |ext: &str| {
+            st.extensions
+                .iter()
+                .find(|item| item.extension == ext)
+                .unwrap()
+        };
+
+        // .gz has Hodoku direct claim (dead Bandizip UserChoice ignored).
+        assert_eq!(find(".gz").owner_kind, ExtensionOwnerKind::HodokuDirect);
+        assert_eq!(find(".gz").owner_label.as_deref(), Some("Hodoku"));
+        assert!(find(".gz").can_direct_claim);
+
+        // .001 reports HodokuDirect matching live shell Handler (stale Bandizip UserChoice ignored).
+        assert_eq!(find(".001").owner_kind, ExtensionOwnerKind::HodokuDirect);
+        assert_eq!(find(".001").owner_label.as_deref(), Some("Hodoku"));
+
+        // .tgz reports Unclaimed when shell explicitly says None (+ Choose a default).
+        assert_eq!(find(".tgz").owner_kind, ExtensionOwnerKind::Unclaimed);
+        assert_eq!(find(".tgz").owner_label, None);
+
+        // "Windows Explorer" normalizes to "Windows".
+        assert_eq!(find(".iso").owner_kind, ExtensionOwnerKind::Other);
+        assert_eq!(find(".iso").owner_label.as_deref(), Some("Windows"));
     }
 
     #[test]

@@ -34,6 +34,20 @@ pub struct ContextMenuStatus {
     pub holder_path: Option<String>,
 }
 
+/// Result of querying the OS shell for an extension's effective default handler.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShellAssociation {
+    /// OS shell query unavailable (tests without explicit override or non-Windows); fall back to registry inspection.
+    FallbackToRegistry,
+    /// OS shell confirms no default handler is assigned (`ERROR_NO_ASSOCIATION` / `+ Choose a default`).
+    None,
+    /// OS shell resolved a live default handler.
+    Handler {
+        prog_id: Option<String>,
+        friendly_app_name: Option<String>,
+    },
+}
+
 /// Abstract registry surface (HKCU text & DWORD values) so all logic is unit-tested without
 /// touching the live Windows registry.
 pub trait Registry: Send + Sync {
@@ -42,6 +56,12 @@ pub trait Registry: Send + Sync {
         None
     }
     fn key_exists(&self, key: &str) -> bool;
+    fn key_exists_hklm(&self, _key: &str) -> bool {
+        false
+    }
+    fn resolve_association(&self, _ext: &str) -> ShellAssociation {
+        ShellAssociation::FallbackToRegistry
+    }
     fn is_empty(&self, key: &str) -> bool;
     fn list_subkeys(&self, key: &str) -> Vec<String>;
     fn set(&self, key: &str, name: &str, data: &str) -> io::Result<()>;
@@ -338,10 +358,12 @@ mod windows {
         RegSetValueExW,
     };
     use windows_sys::Win32::UI::Shell::{
-        SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify, SHDeleteKeyW,
+        ASSOCF_INIT_IGNOREUNKNOWN, ASSOCF_VERIFY, ASSOCSTR, ASSOCSTR_EXECUTABLE,
+        ASSOCSTR_FRIENDLYAPPNAME, ASSOCSTR_PROGID, AssocQueryStringW, SHCNE_ASSOCCHANGED,
+        SHCNF_IDLIST, SHChangeNotify, SHDeleteKeyW,
     };
 
-    use super::{Registry, WindowsRegistry};
+    use super::{Registry, ShellAssociation, WindowsRegistry};
 
     fn wide(text: &str) -> Vec<u16> {
         text.encode_utf16().chain([0]).collect()
@@ -359,11 +381,14 @@ mod windows {
 
     impl OpenKey {
         fn read(key: &str) -> Option<Self> {
+            Self::read_from(HKEY_CURRENT_USER, key)
+        }
+
+        fn read_from(root: HKEY, key: &str) -> Option<Self> {
             let key = wide(key);
             let mut handle: HKEY = ptr::null_mut();
             // SAFETY: `key` is NUL-terminated and outlives the call.
-            let status =
-                unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, key.as_ptr(), 0, KEY_READ, &mut handle) };
+            let status = unsafe { RegOpenKeyExW(root, key.as_ptr(), 0, KEY_READ, &mut handle) };
             (status == ERROR_SUCCESS).then_some(Self(handle))
         }
     }
@@ -411,6 +436,41 @@ mod windows {
         }
     }
 
+    fn assoc_query_string(ext: &str, kind: ASSOCSTR) -> Option<String> {
+        let flags = ASSOCF_INIT_IGNOREUNKNOWN | ASSOCF_VERIFY;
+        let assoc = wide(ext);
+        let mut len = 0u32;
+        // SAFETY: `assoc` is NUL-terminated and outlives both calls.
+        unsafe {
+            let hr = AssocQueryStringW(
+                flags,
+                kind,
+                assoc.as_ptr(),
+                ptr::null(),
+                ptr::null_mut(),
+                &mut len,
+            );
+            if (hr != 0 && hr != 1) || len == 0 {
+                return None;
+            }
+            let mut buf = vec![0u16; len as usize];
+            let hr = AssocQueryStringW(
+                flags,
+                kind,
+                assoc.as_ptr(),
+                ptr::null(),
+                buf.as_mut_ptr(),
+                &mut len,
+            );
+            if hr != 0 {
+                return None;
+            }
+            let text: Vec<u16> = buf.into_iter().take_while(|&c| c != 0).collect();
+            let value = String::from_utf16_lossy(&text).trim().to_owned();
+            (!value.is_empty()).then_some(value)
+        }
+    }
+
     impl Registry for WindowsRegistry {
         fn get(&self, key: &str, name: &str) -> Option<String> {
             get_reg_sz(HKEY_CURRENT_USER, key, name)
@@ -422,6 +482,35 @@ mod windows {
 
         fn key_exists(&self, key: &str) -> bool {
             OpenKey::read(key).is_some()
+        }
+
+        fn key_exists_hklm(&self, key: &str) -> bool {
+            OpenKey::read_from(HKEY_LOCAL_MACHINE, key).is_some()
+        }
+
+        fn resolve_association(&self, ext: &str) -> ShellAssociation {
+            let prog_id = assoc_query_string(ext, ASSOCSTR_PROGID);
+            let friendly_app_name = assoc_query_string(ext, ASSOCSTR_FRIENDLYAPPNAME);
+            let executable = assoc_query_string(ext, ASSOCSTR_EXECUTABLE);
+
+            let is_open_with = executable.as_deref().is_some_and(|path| {
+                std::path::Path::new(path)
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.eq_ignore_ascii_case("OpenWith.exe"))
+            });
+            let is_unknown = prog_id
+                .as_deref()
+                .is_some_and(|id| id.eq_ignore_ascii_case("Unknown"));
+
+            if is_open_with || is_unknown || (prog_id.is_none() && friendly_app_name.is_none()) {
+                return ShellAssociation::None;
+            }
+
+            ShellAssociation::Handler {
+                prog_id,
+                friendly_app_name,
+            }
         }
 
         fn is_empty(&self, key: &str) -> bool {
@@ -625,6 +714,7 @@ mod tests {
     pub(crate) struct FakeRegistry {
         keys: Mutex<BTreeMap<String, BTreeMap<String, String>>>,
         hklm: Mutex<BTreeMap<String, BTreeMap<String, String>>>,
+        shell_assocs: Mutex<BTreeMap<String, ShellAssociation>>,
         dwords: Mutex<BTreeMap<String, BTreeMap<String, u32>>>,
         changes: Mutex<u32>,
     }
@@ -637,12 +727,30 @@ mod tests {
         }
 
         pub(crate) fn set_hklm(&self, key: &str, name: &str, data: &str) {
-            self.hklm
+            let lower = key.to_lowercase();
+            let mut guard = self
+                .hklm
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .entry(key.to_lowercase())
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut built = String::new();
+            for segment in lower.split('\\') {
+                if !built.is_empty() {
+                    built.push('\\');
+                }
+                built.push_str(segment);
+                guard.entry(built.clone()).or_default();
+            }
+            guard
+                .entry(lower)
                 .or_default()
                 .insert(name.to_lowercase(), data.to_owned());
+        }
+
+        pub(crate) fn set_shell_association(&self, ext: &str, assoc: ShellAssociation) {
+            self.shell_assocs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(ext.to_lowercase(), assoc);
         }
 
         fn get_dword(&self, key: &str, name: &str) -> Option<u32> {
@@ -674,6 +782,22 @@ mod tests {
 
         fn key_exists(&self, key: &str) -> bool {
             self.lock().contains_key(&key.to_lowercase())
+        }
+
+        fn key_exists_hklm(&self, key: &str) -> bool {
+            self.hklm
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .contains_key(&key.to_lowercase())
+        }
+
+        fn resolve_association(&self, ext: &str) -> ShellAssociation {
+            self.shell_assocs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(&ext.to_lowercase())
+                .cloned()
+                .unwrap_or(ShellAssociation::FallbackToRegistry)
         }
 
         fn is_empty(&self, key: &str) -> bool {

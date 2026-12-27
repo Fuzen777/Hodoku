@@ -75,13 +75,23 @@ function resolveBadgeAndTooltip(
     };
   }
 
-  if (ownerKind === "hodokuDirect" || ownerKind === "unclaimed" || canDirectClaim) {
+  if (ownerKind === "hodokuDirect") {
     return {
       isActiveBadge: true,
       isAmber: false,
       showCheck: true,
       label: strings.settings.fileAssociationsBadgeInstant,
       tooltip: strings.settings.fileAssociationsTooltipCheckedInstant(ext),
+    };
+  }
+
+  if (ownerKind === "unclaimed") {
+    return {
+      isActiveBadge: true,
+      isAmber: true,
+      showCheck: false,
+      label: strings.settings.fileAssociationsBadgeUnclaimed,
+      tooltip: strings.settings.fileAssociationsTooltipCheckedNoDefault(ext),
     };
   }
 
@@ -103,8 +113,7 @@ function isNeedsWindows(
   return (
     checked &&
     registered &&
-    item.ownerKind === "other" &&
-    !item.canDirectClaim
+    (item.ownerKind === "other" || item.ownerKind === "unclaimed")
   );
 }
 
@@ -150,11 +159,7 @@ export function FileAssociationsPicker({
         if (!selectedSet.has(item.extension)) continue;
         if (item.ownerKind === "hodoku") {
           activeCount += 1;
-        } else if (
-          item.ownerKind === "hodokuDirect" ||
-          item.ownerKind === "unclaimed" ||
-          item.canDirectClaim
-        ) {
+        } else if (item.ownerKind === "hodokuDirect") {
           activeCount += 1;
           instantCount += 1;
         } else {
@@ -232,14 +237,14 @@ export function FileAssociationsPicker({
         </span>
         {badge.isActiveBadge ? (
           <span
-            className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-[4px] px-1.5 py-px text-[10.5px] font-medium ${
+            className={`inline-flex max-w-[104px] items-center gap-0.5 truncate whitespace-nowrap rounded-[4px] px-1.5 py-px text-[10.5px] font-medium ${
               badge.isAmber
                 ? "bg-warning-fill text-warning"
                 : "bg-success-fill text-success"
             }`}
           >
-            {badge.showCheck && <Check className="size-2.5" strokeWidth={2.8} />}
-            {badge.label}
+            {badge.showCheck && <Check className="size-2.5 shrink-0" strokeWidth={2.8} />}
+            <span className="truncate">{badge.label}</span>
           </span>
         ) : (
           <span className="whitespace-nowrap text-[10.5px] text-fg-muted">{badge.label}</span>

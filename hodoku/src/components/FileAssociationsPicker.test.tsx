@@ -81,8 +81,30 @@ describe("FileAssociationsPicker", () => {
     expect(screen.getByText("Hodoku")).toBeInTheDocument();
     expect(screen.getByText("Instant")).toBeInTheDocument();
     expect(screen.getByText("Bandizip")).toBeInTheDocument();
-    expect(screen.getByText("Unclaimed")).toBeInTheDocument();
+    expect(screen.getByText("No Default")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open Windows Default Apps" })).toBeEnabled();
+  });
+
+  it("shows checked unclaimed extensions as amber No Default and includes them in Needs Windows", () => {
+    render(
+      <FileAssociationsPicker
+        selectedExtensions={[".zip", ".rar", ".r00"]}
+        status={sampleStatus()}
+        onChangeExtensions={vi.fn()}
+        onRefreshStatus={vi.fn()}
+        onOpenDefaultApps={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("1 Active")).toBeInTheDocument();
+    expect(screen.getByText("2 Need Windows")).toBeInTheDocument();
+    expect(screen.getByText("No Default")).toBeInTheDocument();
+    expect(screen.queryByText("Instant")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Needs Windows (2)" }));
+    expect(screen.queryByRole("checkbox", { name: /\.zip/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /\.rar/i })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /\.r00/i })).toBeInTheDocument();
   });
 
   it("toggles individual extensions and applies Common, All, and None presets", () => {

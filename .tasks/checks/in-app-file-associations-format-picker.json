@@ -60,8 +60,16 @@
       "author": "Gemini",
       "author_type": "agent",
       "ran_at": "2026-12-27T00:43:15Z"
+    },
+    {
+      "id": "6bbbc642-2dd7-40f9-9aff-b8e52431baf2",
+      "result": "passed",
+      "evidence": "Follow-up fix at v0.1.32: WindowsRegistry now queries AssocQueryStringW(ASSOCF_INIT_IGNOREUNKNOWN | ASSOCF_VERIFY) and validates ProgID existence in HKCU/HKLM; checked unclaimed items show amber No Default. Passed cargo fmt --all --check, clippy (-D warnings), cargo test (95 core + 3 desktop + 1 CLI), npm run check (43/43 Vitest), and npm run build.",
+      "author": "Gemini",
+      "author_type": "agent",
+      "ran_at": "2026-12-27T01:18:36Z"
     }
   ],
   "created_at": "2026-12-27T00:43:15Z",
-  "updated_at": "2026-12-27T00:43:15Z"
+  "updated_at": "2026-12-27T01:18:36Z"
 }

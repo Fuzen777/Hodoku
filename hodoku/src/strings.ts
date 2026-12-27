@@ -261,7 +261,7 @@ export const strings = {
     fileAssociationsGroupRare: "Rare & Legacy",
     fileAssociationsBadgeHodoku: "Hodoku",
     fileAssociationsBadgeInstant: "Instant",
-    fileAssociationsBadgeUnclaimed: "Unclaimed",
+    fileAssociationsBadgeUnclaimed: "No Default",
     fileAssociationsActiveCount: (n: number) => `${n} Active`,
     fileAssociationsActiveTooltip: (active: number, instant: number) =>
       instant > 0
@@ -289,6 +289,8 @@ export const strings = {
       `${ext} is active in Hodoku immediately (no existing Windows default to override).`,
     fileAssociationsTooltipCheckedOther: (ext: string, owner: string) =>
       `${ext} is owned by ${owner} — confirm Hodoku in Windows Default Apps.`,
+    fileAssociationsTooltipCheckedNoDefault: (ext: string) =>
+      `Windows has no default set for ${ext} yet — confirm Hodoku in Windows Default Apps.`,
     fileAssociationsTooltipUncheckedHodoku: (ext: string) =>
       `${ext} is currently set to Hodoku in Windows (unchecked — will stop listing Hodoku).`,
     fileAssociationsTooltipUncheckedOtherDirect: (ext: string, owner: string) =>
