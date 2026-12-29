@@ -37,6 +37,15 @@
       "created_at": "2026-12-29T01:11:42Z",
       "updated_at": "2026-12-29T01:11:42Z",
       "reasoning_effort": "xhigh"
+    },
+    {
+      "id": "7aeb9647-ed5f-438a-960d-e34801b27f49",
+      "author": "Claude Opus 5.6",
+      "author_type": "agent",
+      "body": "> [!abstract] TL;DR\n> Hodoku 0.2.4 uses the published Fuzen-Kit 0.10.21, so its pushed code has the fix for formats that made Windows ask.\n\n- All checks pass.\n- The daily copy (0.2.3) already has the same fix, so it doesn't need another rebuild.\n\n> [!note]- Technical Details\n> - `fuzen-launch`, the three plugins and `@fuzen/ui` are pinned to `v0.10.21`.\n\n> [!info] **Now:** In review. Left: unticking a format in the daily copy, such as `.001`, and checking that Windows then asks what to open it with.",
+      "created_at": "2026-12-29T01:31:48Z",
+      "updated_at": "2026-12-29T01:31:48Z",
+      "reasoning_effort": "xhigh"
     }
   ],
   "template": "improvement",
@@ -44,6 +53,6 @@
   "changelog_entry": "**Letting Go of File Types** - Unticking a format gives it back to the app that had it, even when you had chosen Hodoku in Windows, and starting Hodoku no longer takes formats over from other apps.",
   "changelog_icon": "undo-2",
   "created_at": "2026-12-28T07:58:11Z",
-  "updated_at": "2026-12-29T01:11:42Z",
+  "updated_at": "2026-12-29T01:31:48Z",
   "closed_at": null
 }
