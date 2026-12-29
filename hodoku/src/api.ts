@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
+import type { FileAssociationsStatus } from "@fuzen/ui/core";
+import { EMPTY_FILE_ASSOCIATIONS_STATUS } from "./fileAssociations";
 import type {
   AppInfo,
   BrowseArchiveResponse,
@@ -10,7 +12,6 @@ import type {
   DirectoryListing,
   DroppedPathsInfo,
   EnqueueResult,
-  FileAssociationsStatus,
   FsPlace,
   OpenEntryResponse,
   PasswordsPayload,
@@ -25,7 +26,7 @@ export function isTauri(): boolean {
 }
 
 const DEFAULT_APP_INFO: AppInfo = {
-  version: "0.2.1",
+  version: "0.2.3",
   portable: false,
   installStatus: "other",
   dataLocation: "appdata",
@@ -72,14 +73,6 @@ const DEFAULT_CONTEXT_MENU_STATUS: ContextMenuStatus = {
   registered: false,
   ownedByThisCopy: false,
   holderPath: null,
-};
-
-const DEFAULT_FILE_ASSOCIATIONS_STATUS: FileAssociationsStatus = {
-  registered: false,
-  ownedByThisCopy: false,
-  holderPath: null,
-  effectiveExtensions: [],
-  extensions: [],
 };
 
 const EMPTY_QUEUE: QueueSnapshot = { staged: [], jobs: [] };
@@ -200,8 +193,12 @@ export const api = {
     return invoke<ContextMenuStatus>("context_menu_status");
   },
   async fileAssociationsStatus(): Promise<FileAssociationsStatus> {
-    if (!isTauri()) return DEFAULT_FILE_ASSOCIATIONS_STATUS;
+    if (!isTauri()) return EMPTY_FILE_ASSOCIATIONS_STATUS;
     return invoke<FileAssociationsStatus>("file_associations_status");
+  },
+  async reapplyFileAssociations(): Promise<void> {
+    if (!isTauri()) return;
+    await invoke("reapply_file_associations");
   },
   async openDefaultAppsSettings(): Promise<void> {
     if (!isTauri()) return;

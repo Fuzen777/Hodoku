@@ -52,29 +52,9 @@ export interface ContextMenuStatus {
 
 export type OpenAction = "browse" | "stage" | "extract";
 
-export type ExtensionGroup = "common" | "unixCompressed" | "comicsAndImages" | "rare";
-
-export type ExtensionOwnerKind = "hodoku" | "hodokuDirect" | "other" | "unclaimed";
-
-export interface ExtensionAssociationStatus {
-  extension: string;
-  group: ExtensionGroup;
-  ownerKind: ExtensionOwnerKind;
-  ownerLabel: string | null;
-  canDirectClaim: boolean;
-}
-
 export interface FileAssociationsSettings {
   enabled: boolean | null;
   extensions?: string[] | null;
-}
-
-export interface FileAssociationsStatus {
-  registered: boolean;
-  ownedByThisCopy: boolean;
-  holderPath: string | null;
-  effectiveExtensions: string[];
-  extensions: ExtensionAssociationStatus[];
 }
 
 export type AttentionMode = "notifyOnly" | "showAndFlash" | "bringToFront";

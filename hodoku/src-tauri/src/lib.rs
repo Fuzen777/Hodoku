@@ -17,13 +17,14 @@ use fuzen_launch::data_mover::{
 };
 use fuzen_launch::deelevate::{DeelevateOptions, DeelevateOutcome, try_deelevate_current_process};
 use fuzen_launch::meta::{DataLocationKind, InstallStatus};
+use fuzen_launch::{FileAssociationsStatus, WindowsRegistry as AssociationsRegistry};
 use hodoku_core::browse::{
     self, BrowseArchiveInfo, DirectoryListing, FsPlace, InspectOutcome, ViewTempSession,
 };
 use hodoku_core::cancel::CancelToken;
 use hodoku_core::context_menu::{self, ContextMenuStatus, WindowsRegistry};
 use hodoku_core::data_folder;
-use hodoku_core::file_associations::{self, FileAssociationsStatus};
+use hodoku_core::file_associations;
 use hodoku_core::notifications::{JobEvent, NotificationTracker};
 use hodoku_core::passwords::{PasswordStore, parse_box_lines};
 use hodoku_core::queue::{
@@ -953,42 +954,36 @@ fn context_menu_status() -> ContextMenuStatus {
 }
 
 #[tauri::command]
-fn file_associations_status(state: State<'_, Arc<AppState>>) -> FileAssociationsStatus {
-    let settings = state.settings.get();
+async fn file_associations_status(
+    state: State<'_, Arc<AppState>>,
+) -> Result<FileAssociationsStatus, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let portable = data_folder::portable_folder().is_some();
-    let Ok(exe) = std::env::current_exe() else {
-        return FileAssociationsStatus {
-            registered: false,
-            owned_by_this_copy: false,
-            holder_path: None,
-            effective_extensions: Vec::new(),
-            extensions: Vec::new(),
-        };
-    };
-    file_associations::status(
-        &WindowsRegistry,
+    Ok(file_associations::status(
+        &AssociationsRegistry,
         &exe,
-        &settings.file_associations,
+        &state.settings.get().file_associations,
+        portable,
+    ))
+}
+
+/// Applies the saved formats again, after another app or copy of Hodoku took them over.
+#[tauri::command]
+fn reapply_file_associations(state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let portable = data_folder::portable_folder().is_some();
+    file_associations::apply(
+        &AssociationsRegistry,
+        &exe,
+        &state.settings.get().file_associations,
         portable,
     )
+    .map_err(|e| format!("couldn't update file associations: {e}"))
 }
 
 #[tauri::command]
-fn open_default_apps_settings(app: AppHandle) -> Result<(), String> {
-    let registered = file_associations::is_registered(&WindowsRegistry);
-    if registered
-        && app
-            .opener()
-            .open_url(
-                "ms-settings:defaultapps?registeredAppUser=Hodoku",
-                None::<&str>,
-            )
-            .is_ok()
-    {
-        return Ok(());
-    }
-    app.opener()
-        .open_url("ms-settings:defaultapps", None::<&str>)
+fn open_default_apps_settings() -> Result<(), String> {
+    fuzen_launch::open_default_apps_settings(file_associations::REGISTERED_APP_NAME)
         .map_err(|e| e.to_string())
 }
 
@@ -1021,8 +1016,13 @@ fn save_settings(
     if saved.file_associations != previous.file_associations {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let portable = data_folder::portable_folder().is_some();
-        file_associations::apply(&WindowsRegistry, &exe, &saved.file_associations, portable)
-            .map_err(|e| format!("couldn't update file associations: {e}"))?;
+        file_associations::apply(
+            &AssociationsRegistry,
+            &exe,
+            &saved.file_associations,
+            portable,
+        )
+        .map_err(|e| format!("couldn't update file associations: {e}"))?;
     }
     if let Some(window) = app.get_webview_window("main") {
         let _ = appearance::apply_theme(&window, saved.appearance.theme);
@@ -1482,7 +1482,7 @@ pub fn run() {
     if matches!(initial_intent, LaunchIntent::RemoveHandlers) {
         if let Ok(exe) = std::env::current_exe() {
             let _ = context_menu::unregister(&WindowsRegistry, &exe);
-            let _ = file_associations::unregister(&WindowsRegistry, &exe);
+            let _ = file_associations::unregister(&AssociationsRegistry, &exe);
         }
         return;
     }
@@ -1669,14 +1669,12 @@ pub fn run() {
                         portable,
                     );
                 }
-                if current_settings.file_associations.is_enabled(portable) {
-                    let _ = file_associations::apply(
-                        &WindowsRegistry,
-                        &exe,
-                        &current_settings.file_associations,
-                        portable,
-                    );
-                }
+                let _ = file_associations::refresh(
+                    &AssociationsRegistry,
+                    &exe,
+                    &current_settings.file_associations,
+                    portable,
+                );
             }
 
             let work_ledger = Arc::new(WorkLedger::open(data_dir.join(LEDGER_FILENAME)));
@@ -1755,6 +1753,7 @@ pub fn run() {
             get_settings,
             context_menu_status,
             file_associations_status,
+            reapply_file_associations,
             open_default_apps_settings,
             save_settings,
             get_passwords,

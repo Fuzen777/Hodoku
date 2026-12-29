@@ -6,7 +6,7 @@ import {
   Settings as SettingsIcon,
   Upload,
 } from "lucide-react";
-import { attachTooltipHost } from "@fuzen/ui/core";
+import { attachTooltipHost, type FileAssociationsStatus } from "@fuzen/ui/core";
 import {
   ContextMenuProvider,
   TitleBarUpdateButton,
@@ -29,6 +29,7 @@ import { QueueSection } from "./components/QueueSection";
 import { SettingsView } from "./components/SettingsView";
 import { StagedPanel } from "./components/StagedPanel";
 import { UpfrontPasswordCard } from "./components/UpfrontPasswordCard";
+import { EMPTY_FILE_ASSOCIATIONS_STATUS } from "./fileAssociations";
 import { strings } from "./strings";
 import { applyBackdrop, applyTheme } from "./theme";
 import {
@@ -40,7 +41,6 @@ import type {
   AppInfo,
   ConflictAction,
   ContextMenuStatus,
-  FileAssociationsStatus,
   QueueSnapshot,
   Settings,
   Theme,
@@ -83,14 +83,6 @@ const EMPTY_CONTEXT_MENU_STATUS: ContextMenuStatus = {
   registered: false,
   ownedByThisCopy: false,
   holderPath: null,
-};
-
-const EMPTY_FILE_ASSOCIATIONS_STATUS: FileAssociationsStatus = {
-  registered: false,
-  ownedByThisCopy: false,
-  holderPath: null,
-  effectiveExtensions: [],
-  extensions: [],
 };
 
 function HodokuApp() {
@@ -735,6 +727,17 @@ function HodokuApp() {
                 onSaveSettings={handleSaveSettings}
                 onSavePasswords={handleSavePasswords}
                 onRefreshFileAssociations={refreshFileAssociations}
+                onReapplyFileAssociations={() => {
+                  void api
+                    .reapplyFileAssociations()
+                    .catch(() => {
+                      toast.show({
+                        tone: "error",
+                        title: strings.settings.fileAssociationsErrorToast,
+                      });
+                    })
+                    .then(refreshFileAssociations);
+                }}
                 onOpenDefaultApps={() => {
                   void api.openDefaultAppsSettings().catch(() => {
                     toast.show({

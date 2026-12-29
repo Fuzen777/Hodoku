@@ -157,21 +157,26 @@ describe("Backdrop options", () => {
         fileAssociationsStatus={{
           registered: false,
           ownedByThisCopy: false,
-          holderPath: null,
-          effectiveExtensions: [],
-          extensions: [
+          defaultAppsUri: "ms-settings:defaultapps",
+          effectiveIds: [],
+          entries: [
             {
-              extension: ".zip",
+              id: ".zip",
+              kind: "fileExtension",
+              target: ".zip",
+              label: ".zip",
               group: "common",
               ownerKind: "other",
               ownerLabel: "Bandizip",
               canDirectClaim: false,
             },
             {
-              extension: ".7z",
+              id: ".7z",
+              kind: "fileExtension",
+              target: ".7z",
+              label: ".7z",
               group: "common",
               ownerKind: "unclaimed",
-              ownerLabel: null,
               canDirectClaim: true,
             },
           ],
@@ -181,6 +186,7 @@ describe("Backdrop options", () => {
         onSaveSettings={onSaveSettings}
         onSavePasswords={async () => true}
         onRefreshFileAssociations={vi.fn()}
+        onReapplyFileAssociations={vi.fn()}
         onOpenDefaultApps={onOpenDefaultApps}
         onOpenDataFolder={vi.fn()}
         onOpenPasswordsFolder={vi.fn()}
@@ -244,6 +250,7 @@ describe("Backdrop options", () => {
 
   it("enables Open Windows Default Apps when registered and warns when owned elsewhere", () => {
     const onOpenDefaultApps = vi.fn();
+    const onReapplyFileAssociations = vi.fn();
     render(
       <SettingsView
         appInfo={{
@@ -277,14 +284,18 @@ describe("Backdrop options", () => {
           registered: true,
           ownedByThisCopy: false,
           holderPath: "C:\\Installed\\Hodoku.exe",
-          effectiveExtensions: [".zip"],
-          extensions: [
+          defaultAppsUri: "ms-settings:defaultapps?registeredAppUser=Hodoku",
+          effectiveIds: [".zip"],
+          entries: [
             {
-              extension: ".zip",
+              id: ".zip",
+              kind: "fileExtension",
+              target: ".zip",
+              label: ".zip",
               group: "common",
-              ownerKind: "hodoku",
+              ownerKind: "otherCopy",
               ownerLabel: "Hodoku",
-              canDirectClaim: false,
+              canDirectClaim: true,
             },
           ],
         }}
@@ -293,6 +304,7 @@ describe("Backdrop options", () => {
         onSaveSettings={vi.fn(async () => {})}
         onSavePasswords={async () => true}
         onRefreshFileAssociations={vi.fn()}
+        onReapplyFileAssociations={onReapplyFileAssociations}
         onOpenDefaultApps={onOpenDefaultApps}
         onOpenDataFolder={vi.fn()}
         onOpenPasswordsFolder={vi.fn()}
@@ -300,9 +312,11 @@ describe("Backdrop options", () => {
       />,
     );
 
-    expect(
-      screen.getByText(/Currently registered to another copy: C:\\Installed\\Hodoku\.exe/i),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Currently registered to another copy: C:\\Installed\\Hodoku.exe",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Use This Copy" }));
+    expect(onReapplyFileAssociations).toHaveBeenCalledTimes(1);
     const button = screen.getByRole("button", { name: "Open Windows Default Apps" });
     expect(button).toBeEnabled();
     fireEvent.click(button);

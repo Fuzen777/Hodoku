@@ -248,13 +248,6 @@ pub struct FileAssociationsSettings {
 }
 
 impl FileAssociationsSettings {
-    pub fn is_enabled(&self, portable: bool) -> bool {
-        match &self.extensions {
-            Some(exts) => !exts.is_empty(),
-            None => self.enabled.unwrap_or(!portable),
-        }
-    }
-
     pub fn normalized(mut self) -> Self {
         if let Some(exts) = self.extensions {
             let valid = crate::unpack::context_menu_extensions();
@@ -555,8 +548,6 @@ mod tests {
         let def = Settings::default();
         assert_eq!(def.open_action, OpenAction::Browse);
         assert_eq!(def.file_associations.enabled, None);
-        assert!(def.file_associations.is_enabled(false));
-        assert!(!def.file_associations.is_enabled(true));
 
         for (action, expected) in [
             (OpenAction::Browse, r#""browse""#),
@@ -583,7 +574,6 @@ mod tests {
         assert_eq!(parsed.open_action, OpenAction::Extract);
         assert_eq!(parsed.file_associations.enabled, Some(true));
         assert_eq!(parsed.file_associations.extensions, None);
-        assert!(parsed.file_associations.is_enabled(true));
 
         let normalized = FileAssociationsSettings {
             enabled: None,
@@ -601,7 +591,6 @@ mod tests {
             normalized.extensions,
             Some(vec![".7z".to_owned(), ".zip".to_owned()])
         );
-        assert!(normalized.is_enabled(true));
 
         let empty = FileAssociationsSettings {
             enabled: Some(true),
@@ -609,7 +598,5 @@ mod tests {
         }
         .normalized();
         assert_eq!(empty.enabled, Some(false));
-        assert!(!empty.is_enabled(false));
-        assert!(!empty.is_enabled(true));
     }
 }

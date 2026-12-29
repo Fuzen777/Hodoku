@@ -243,8 +243,6 @@ export const strings = {
       "Opens archives in Extract so you can review placement and options first.",
     openActionHintExtract:
       "Extracts archives immediately using your Default Placement and Delete settings.",
-    fileAssociationsOwnedElsewhere: (path: string) =>
-      `Currently registered to another copy: ${path}`,
     fileAssociationsPresetCommon: "Common",
     fileAssociationsPresetCommonTooltip: "Select the 6 everyday archive and split formats.",
     fileAssociationsPresetExtended: "Extended",
@@ -254,60 +252,10 @@ export const strings = {
     fileAssociationsPresetAllTooltip: "Select all 31 supported formats.",
     fileAssociationsPresetNone: "None",
     fileAssociationsPresetNoneTooltip: "Uncheck all formats to remove Hodoku from Default Apps.",
-    fileAssociationsNeedsWindowsFilter: (n: number) => `Needs Windows (${n})`,
-    fileAssociationsNeedsWindowsFilterTooltip:
-      "Show only checked formats that still need confirmation in Windows Default Apps.",
-    fileAssociationsRefresh: "Refresh Windows Default Status",
-    fileAssociationsMoreFormats: (n: number) => `More Formats (${n})`,
-    fileAssociationsExtraSelected: (n: number) => `${n} Selected`,
     fileAssociationsGroupUnix: "Unix & Compressed",
     fileAssociationsGroupComics: "Comics & Disk Images",
     fileAssociationsGroupRare: "Rare & Legacy",
-    fileAssociationsGroupSelectAll: "Select All",
-    fileAssociationsGroupClear: "Clear",
-    fileAssociationsBadgeHodoku: "Hodoku",
-    fileAssociationsBadgeInstant: "Instant",
-    fileAssociationsBadgeUnclaimed: "No Default",
-    fileAssociationsActiveCount: (n: number) => `${n} Active`,
-    fileAssociationsActiveTooltip: (active: number, instant: number) =>
-      instant > 0
-        ? `${active} active in Hodoku (${instant} claimed immediately without Windows Settings).`
-        : `${active} active in Hodoku.`,
-    fileAssociationsNeedsWindowsCount: (n: number) => `${n} Need Windows`,
-    fileAssociationsNeedsWindowsTooltip:
-      "Already owned by another app — confirm these in Windows Default Apps.",
-    fileAssociationsUnregisteredHint:
-      "Not registered — pick formats below or click Common.",
-    fileAssociationsEmptyPending: "No common formats need confirmation in Windows.",
-    fileAssociationsFooterUnregistered:
-      "Select at least one format to appear in Windows Default Apps.",
-    fileAssociationsFooterAllActive: (n: number) =>
-      n === 1
-        ? "Your selected format opens with Hodoku."
-        : `All ${n} selected formats open with Hodoku.`,
-    fileAssociationsFooterNeedsWindows: (total: number, pending: number) =>
-      pending === 1
-        ? `Windows Settings will list only your ${total} selected formats so you can confirm the remaining 1.`
-        : `Windows Settings will list only your ${total} selected formats so you can confirm the remaining ${pending}.`,
-    fileAssociationsTooltipCheckedHodoku: (ext: string) =>
-      `${ext} opens with Hodoku (confirmed in Windows).`,
-    fileAssociationsTooltipCheckedInstant: (ext: string) =>
-      `${ext} is active in Hodoku immediately (no existing Windows default to override).`,
-    fileAssociationsTooltipCheckedOther: (ext: string, owner: string) =>
-      `${ext} is owned by ${owner} — confirm Hodoku in Windows Default Apps.`,
-    fileAssociationsTooltipCheckedNoDefault: (ext: string) =>
-      `Windows has no default set for ${ext} yet — confirm Hodoku in Windows Default Apps.`,
-    fileAssociationsTooltipUncheckedHodoku: (ext: string) =>
-      `${ext} is currently set to Hodoku in Windows (unchecked — will stop listing Hodoku).`,
-    fileAssociationsTooltipUncheckedOtherDirect: (ext: string, owner: string) =>
-      `${ext} currently defaults to ${owner} (system-wide) — checking it claims it immediately for your user.`,
-    fileAssociationsTooltipUncheckedOther: (ext: string, owner: string) =>
-      `${ext} currently opens with ${owner}.`,
-    fileAssociationsTooltipUncheckedUnclaimed: (ext: string) =>
-      `${ext} has no Windows default — checking it claims it immediately.`,
-    openDefaultApps: "Open Windows Default Apps",
-    openDefaultAppsDisabledHint:
-      "Select at least one format first so Hodoku appears in Windows Settings.",
+    fileAssociationsErrorToast: "Couldn't update file associations.",
     openDefaultAppsErrorToast: "Couldn't open Windows Default Apps.",
     notificationsSection: "Notifications",
     attentionModeLabel: "When Attention Is Needed",

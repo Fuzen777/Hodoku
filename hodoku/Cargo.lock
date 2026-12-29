@@ -1325,8 +1325,8 @@ dependencies = [
 
 [[package]]
 name = "fuzen-launch"
-version = "0.10.0"
-source = "git+https://github.com/Fuzen777/Fuzen-Kit?tag=v0.10.0#19c09baa2ca9c4b51ddbdb9c0e6d9b86d79dde00"
+version = "0.10.19"
+source = "git+https://github.com/Fuzen777/Fuzen-Kit?tag=v0.10.19#aaaa16c4eb86e824527f0b4175b39f208a8fbe6a"
 dependencies = [
  "serde",
  "serde_json",
@@ -1661,7 +1661,7 @@ dependencies = [
 
 [[package]]
 name = "hodoku-cli"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "clap",
  "ctrlc",
@@ -1674,7 +1674,7 @@ dependencies = [
 
 [[package]]
 name = "hodoku-core"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "dirs",
  "encoding_rs",
@@ -1692,7 +1692,7 @@ dependencies = [
 
 [[package]]
 name = "hodoku-desktop"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "fuzen-launch",
  "hodoku-core",
@@ -3969,8 +3969,8 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-fuzen-notifications"
-version = "0.10.0"
-source = "git+https://github.com/Fuzen777/Fuzen-Kit?tag=v0.10.0#19c09baa2ca9c4b51ddbdb9c0e6d9b86d79dde00"
+version = "0.10.19"
+source = "git+https://github.com/Fuzen777/Fuzen-Kit?tag=v0.10.19#aaaa16c4eb86e824527f0b4175b39f208a8fbe6a"
 dependencies = [
  "serde",
  "tauri",
@@ -3980,8 +3980,8 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-fuzen-title-bar"
-version = "0.10.0"
-source = "git+https://github.com/Fuzen777/Fuzen-Kit?tag=v0.10.0#19c09baa2ca9c4b51ddbdb9c0e6d9b86d79dde00"
+version = "0.10.19"
+source = "git+https://github.com/Fuzen777/Fuzen-Kit?tag=v0.10.19#aaaa16c4eb86e824527f0b4175b39f208a8fbe6a"
 dependencies = [
  "serde",
  "tauri",
@@ -3991,8 +3991,8 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-fuzen-updater"
-version = "0.10.0"
-source = "git+https://github.com/Fuzen777/Fuzen-Kit?tag=v0.10.0#19c09baa2ca9c4b51ddbdb9c0e6d9b86d79dde00"
+version = "0.10.19"
+source = "git+https://github.com/Fuzen777/Fuzen-Kit?tag=v0.10.19#aaaa16c4eb86e824527f0b4175b39f208a8fbe6a"
 dependencies = [
  "fuzen-launch",
  "serde",

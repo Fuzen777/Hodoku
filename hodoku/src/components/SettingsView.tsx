@@ -1,15 +1,17 @@
 import { FolderOpen } from "lucide-react";
+import type { FileAssociationsStatus } from "@fuzen/ui/core";
 import {
   DataLocationRow,
+  FileAssociationsPicker,
   WhatsNewAboutCard,
   type AboutUpdaterProps,
 } from "@fuzen/ui/react";
+import { ASSOCIATION_GROUPS, buildAssociationPresets } from "../fileAssociations";
 import { strings } from "../strings";
 import type {
   AppInfo,
   AttentionMode,
   ContextMenuStatus,
-  FileAssociationsStatus,
   OpenAction,
   Settings,
   Theme,
@@ -17,7 +19,6 @@ import type {
   WindowBackdrop,
 } from "../types";
 import { Button } from "./Button";
-import { FileAssociationsPicker } from "./FileAssociationsPicker";
 import { NumberStepper } from "./NumberStepper";
 import { PasswordPills } from "./PasswordPills";
 import { SegmentedControl } from "./SegmentedControl";
@@ -32,6 +33,7 @@ export interface SettingsViewProps {
   onSaveSettings: (next: Settings) => Promise<void>;
   onSavePasswords: (next: string[]) => Promise<boolean>;
   onRefreshFileAssociations: () => void;
+  onReapplyFileAssociations: () => void;
   onOpenDefaultApps: () => void;
   onOpenDataFolder: () => void;
   onOpenPasswordsFolder: () => void;
@@ -106,6 +108,7 @@ export function SettingsView({
   onSaveSettings,
   onSavePasswords,
   onRefreshFileAssociations,
+  onReapplyFileAssociations,
   onOpenDefaultApps,
   onOpenDataFolder,
   onOpenPasswordsFolder,
@@ -281,20 +284,15 @@ export function SettingsView({
           </span>
         </div>
 
-        {fileAssociationsStatus.registered &&
-          !fileAssociationsStatus.ownedByThisCopy &&
-          fileAssociationsStatus.holderPath && (
-            <p className="rounded-[8px] border border-line bg-control px-3 py-2 text-xs text-warning font-mono break-all">
-              {strings.settings.fileAssociationsOwnedElsewhere(fileAssociationsStatus.holderPath)}
-            </p>
-          )}
-
         <FileAssociationsPicker
-          selectedExtensions={
-            settings.fileAssociations.extensions ?? fileAssociationsStatus.effectiveExtensions
+          appName="Hodoku"
+          selectedIds={
+            settings.fileAssociations.extensions ?? fileAssociationsStatus.effectiveIds
           }
           status={fileAssociationsStatus}
-          onChangeExtensions={(extensions) =>
+          groups={ASSOCIATION_GROUPS}
+          presets={buildAssociationPresets(fileAssociationsStatus.entries)}
+          onChangeSelected={(extensions) =>
             update({
               fileAssociations: {
                 enabled: extensions.length > 0,
@@ -303,6 +301,7 @@ export function SettingsView({
             })
           }
           onRefreshStatus={onRefreshFileAssociations}
+          onReapply={onReapplyFileAssociations}
           onOpenDefaultApps={onOpenDefaultApps}
         />
       </section>
