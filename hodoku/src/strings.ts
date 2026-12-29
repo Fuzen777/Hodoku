@@ -104,6 +104,7 @@ export const strings = {
     back: "Back",
     forward: "Forward",
     groupByType: "Group by Type",
+    archivesFirst: "Archives First",
     viewList: "List View",
     viewGrid: "Grid View",
     showInExplorer: "Show in Explorer",

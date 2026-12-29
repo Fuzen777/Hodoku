@@ -1661,7 +1661,7 @@ dependencies = [
 
 [[package]]
 name = "hodoku-cli"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "clap",
  "ctrlc",
@@ -1674,7 +1674,7 @@ dependencies = [
 
 [[package]]
 name = "hodoku-core"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "dirs",
  "encoding_rs",
@@ -1692,7 +1692,7 @@ dependencies = [
 
 [[package]]
 name = "hodoku-desktop"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "fuzen-launch",
  "hodoku-core",

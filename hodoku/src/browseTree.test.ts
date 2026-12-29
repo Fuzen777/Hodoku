@@ -86,6 +86,16 @@ describe("browseTree", () => {
     });
   });
 
+  it("pins nested archives above folders in both directions and grouped views", () => {
+    const rows = buildBrowserRows([
+      entry(0, "a/file", 1), entry(1, "z.zip", 2), entry(2, "b.7z", 3), entry(3, "a.txt", 4),
+    ], "", "");
+    expect(sortRows(rows, "name", "asc", true).map(r => r.name)).toEqual(["b.7z", "z.zip", "a", "a.txt"]);
+    expect(sortRows(rows, "name", "desc", true).map(r => r.name)).toEqual(["z.zip", "b.7z", "a", "a.txt"]);
+    expect(groupRowsByType(rows, true).map(g => g.label)).toEqual(["Archives", "Folders", "Documents"]);
+    expect(groupRowsByType(rows)[0].label).toBe("Folders");
+  });
+
   it("sorts columns with folders pinned first, groups by type, and builds sidebar folder tree", () => {
     const mixed: ArchiveEntry[] = [
       entry(0, "movie.mkv", 500, { packedSize: 450 }),

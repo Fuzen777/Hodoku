@@ -71,3 +71,4 @@
 - Remembers sidebar state/width, Details inspector visibility, List/Grid view, Group by Type, sort order, and last browsed folder across launches.
 - Double-click empty space in the Browse file pane to go up one level.
 - The Browse path bar reveals the current folder automatically, fades clipped edges and scrolls horizontally with the mouse wheel.
+- **Archives First** pins archives above folders in grouped and ungrouped Browse views. The toggle is off by default and remembered.

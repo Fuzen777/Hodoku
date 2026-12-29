@@ -165,6 +165,7 @@ interface BrowserPrefs {
   detailsOpen: boolean;
   viewMode: "list" | "grid";
   groupByType: boolean;
+  archivesFirst: boolean;
   sortKey: SortKey;
   sortDir: SortDir;
   lastFolder: string | null;
@@ -178,6 +179,7 @@ const DEFAULT_PREFS: BrowserPrefs = {
   detailsOpen: true,
   viewMode: "list",
   groupByType: false,
+  archivesFirst: false,
   sortKey: "name",
   sortDir: "asc",
   lastFolder: null,
@@ -197,6 +199,7 @@ function loadPrefs(): BrowserPrefs {
       detailsOpen: typeof parsed.detailsOpen === "boolean" ? parsed.detailsOpen : true,
       viewMode: parsed.viewMode === "grid" ? "grid" : "list",
       groupByType: typeof parsed.groupByType === "boolean" ? parsed.groupByType : false,
+      archivesFirst: parsed.archivesFirst === true,
       sortKey:
         parsed.sortKey === "name" ||
         parsed.sortKey === "type" ||
@@ -632,7 +635,7 @@ export function ArchiveBrowser({
   const unifiedRows = useMemo<UnifiedRow[]>(() => {
     if (mode === "archive" && archive) {
       const built = buildBrowserRows(archive.entries, currentDir, filterQuery);
-      const sorted = sortRows(built, prefs.sortKey, prefs.sortDir);
+      const sorted = sortRows(built, prefs.sortKey, prefs.sortDir, prefs.archivesFirst);
       return sorted.map((row) => ({
         kind: row.isDir ? "archive-dir" : "archive-entry",
         key: row.path,
@@ -686,10 +689,10 @@ export function ArchiveBrowser({
           fsEntry: entry,
         };
       });
-      return sortRows(mapped, prefs.sortKey, prefs.sortDir);
+      return sortRows(mapped, prefs.sortKey, prefs.sortDir, prefs.archivesFirst);
     }
     return [];
-  }, [archive, currentDir, filterQuery, folderListing, mode, prefs.sortDir, prefs.sortKey]);
+  }, [archive, currentDir, filterQuery, folderListing, mode, prefs.sortDir, prefs.sortKey, prefs.archivesFirst]);
 
   const groupedRows = useMemo(() => {
     if (!prefs.groupByType) return null;
@@ -711,15 +714,15 @@ export function ArchiveBrowser({
       typeGroup: u.typeGroup,
     }));
     const rowByKey = new Map(unifiedRows.map((u) => [u.key, u]));
-    return groupRowsByType(browserLike).map((group) => ({
+    return groupRowsByType(browserLike, prefs.archivesFirst).map((group) => ({
       label: group.label,
       rows: group.rows.map((r) => rowByKey.get(r.path)!).filter(Boolean),
     }));
-  }, [prefs.groupByType, unifiedRows]);
+  }, [prefs.groupByType, prefs.archivesFirst, unifiedRows]);
 
   const selectableRows = useMemo(
-    () => unifiedRows.filter((row) => !row.isSymlink),
-    [unifiedRows],
+    () => (groupedRows?.flatMap((group) => group.rows) ?? unifiedRows).filter((row) => !row.isSymlink),
+    [groupedRows, unifiedRows],
   );
 
   const selectedFolderArchives = useMemo(
@@ -2001,6 +2004,20 @@ export function ArchiveBrowser({
           }`}
         >
           <Layers className="size-4" />
+        </button>
+        <button
+          type="button"
+          aria-label={strings.browse.archivesFirst}
+          data-tooltip={strings.browse.archivesFirst}
+          aria-pressed={prefs.archivesFirst}
+          onClick={() => updatePrefs({ archivesFirst: !prefs.archivesFirst })}
+          className={`inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] cursor-pointer transition-colors ${
+            prefs.archivesFirst
+              ? "bg-active-fill text-fg"
+              : "text-fg-secondary hover:bg-control hover:text-fg"
+          }`}
+        >
+          <Archive className="size-4" />
         </button>
 
         <div className="inline-flex shrink-0 items-center rounded-[6px] border border-line bg-control p-0.5">

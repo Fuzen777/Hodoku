@@ -218,6 +218,7 @@ function compareRows(a: BrowserRow, b: BrowserRow): number {
 
 export function sortRows<
   T extends {
+    typeGroup: string;
     isDir: boolean;
     name: string;
     path: string;
@@ -226,9 +227,13 @@ export function sortRows<
     packedSize: number | null;
     modifiedMs: number | null;
   },
->(rows: readonly T[], sortKey: SortKey, sortDir: SortDir): T[] {
+>(rows: readonly T[], sortKey: SortKey, sortDir: SortDir, archivesFirst = false): T[] {
   const factor = sortDir === "asc" ? 1 : -1;
   return [...rows].sort((a, b) => {
+    if (archivesFirst) {
+      const archiveOrder = Number(b.typeGroup === "Archives") - Number(a.typeGroup === "Archives");
+      if (archiveOrder) return archiveOrder;
+    }
     if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
     let cmp = 0;
     switch (sortKey) {
@@ -255,7 +260,7 @@ export function sortRows<
   });
 }
 
-export function groupRowsByType(rows: readonly BrowserRow[]): RowGroup[] {
+export function groupRowsByType(rows: readonly BrowserRow[], archivesFirst = false): RowGroup[] {
   const buckets = new Map<string, BrowserRow[]>();
   for (const row of rows) {
     const group = row.isDir ? "Folders" : row.typeGroup;
@@ -267,7 +272,8 @@ export function groupRowsByType(rows: readonly BrowserRow[]): RowGroup[] {
     }
   }
   const ordered: RowGroup[] = [];
-  for (const label of GROUP_ORDER) {
+  const order = archivesFirst ? ["Archives", "Folders", ...GROUP_ORDER.slice(2)] : GROUP_ORDER;
+  for (const label of order) {
     const list = buckets.get(label);
     if (list && list.length > 0) {
       ordered.push({ label, rows: list });
