@@ -28,6 +28,15 @@
       "created_at": "2026-12-29T00:21:18Z",
       "updated_at": "2026-12-29T00:21:18Z",
       "reasoning_effort": "xhigh"
+    },
+    {
+      "id": "29b79080-7629-4c68-818c-74d8c747fff7",
+      "author": "Claude Opus 5.6",
+      "author_type": "agent",
+      "body": "> [!abstract] TL;DR\n> The daily Hodoku is rebuilt with 0.2.3, and all 7 ticked formats open with it. The first build made Windows ask for `.001`, `.r00` and `.z01`, which is fixed in Fuzen-Kit (APPS-097).\n\n- The daily copy uses the fixed Fuzen-Kit 0.10.20 from this PC. The pushed Hodoku still uses 0.10.19, which has the problem, so it must move to the next published version before a release.\n- Settings are unchanged after the update.\n- Correction: `.zip`, `.rar`, `.7z`, `.tar` and `.tbz` are only let go together, once none of them is ticked. Choosing Hodoku again in Windows doesn't separate them.\n\n> [!note]- Technical Details\n> - Pins to move: `fuzen-launch` and the three plugins in `hodoku/core/Cargo.toml` and `hodoku/src-tauri/Cargo.toml`, and `@fuzen/ui` in `hodoku/package.json`.\n\n> [!info] **Now:** In review. Left: the new Fuzen-Kit version, and unticking a format in the daily copy.",
+      "created_at": "2026-12-29T01:11:42Z",
+      "updated_at": "2026-12-29T01:11:42Z",
+      "reasoning_effort": "xhigh"
     }
   ],
   "template": "improvement",
@@ -35,6 +44,6 @@
   "changelog_entry": "**Letting Go of File Types** - Unticking a format gives it back to the app that had it, even when you had chosen Hodoku in Windows, and starting Hodoku no longer takes formats over from other apps.",
   "changelog_icon": "undo-2",
   "created_at": "2026-12-28T07:58:11Z",
-  "updated_at": "2026-12-29T00:21:18Z",
+  "updated_at": "2026-12-29T01:11:42Z",
   "closed_at": null
 }
