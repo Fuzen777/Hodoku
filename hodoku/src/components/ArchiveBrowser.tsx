@@ -15,6 +15,8 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Check,
+  Copy,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -1109,6 +1111,34 @@ export function ArchiveBrowser({
   }, [effectiveArchiveFolder, folderListing, mode]);
 
   const pathBarRef = useRef<HTMLElement>(null);
+  const [copiedPath, setCopiedPath] = useState("");
+  const activeArchive = archive ?? locked;
+  const realPath = mode === "folder" ? folderListing?.path
+    : mode === "archive" && activeArchive ? parentFrames[0]?.archivePath ?? activeArchive.archivePath : undefined;
+  const fullPath = mode === "archive" && activeArchive
+    ? [
+        realPath,
+        ...parentFrames.flatMap((frame, index) => [
+          frame.returnDir,
+          parentFrames[index + 1]?.name ?? activeArchive.name,
+        ]),
+        currentDir,
+      ].filter(Boolean).join("\\").replaceAll("/", "\\")
+    : realPath;
+  useEffect(() => {
+    if (!copiedPath) return;
+    const timer = window.setTimeout(() => setCopiedPath(""), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copiedPath]);
+  const copyPath = async (path: string) => {
+    setCopiedPath("");
+    try {
+      await navigator.clipboard.writeText(path);
+      setCopiedPath(path);
+    } catch {
+      onErrorToast(strings.browse.copyFailed);
+    }
+  };
   useLayoutEffect(() => {
     const bar = pathBarRef.current;
     if (!bar) return;
@@ -1966,6 +1996,25 @@ export function ArchiveBrowser({
             </>
           )}
         </nav>
+        <button
+          type="button"
+          className="inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] text-fg-secondary hover:bg-control hover:text-fg disabled:opacity-40"
+          disabled={!realPath}
+          aria-label={strings.browse.copyPath}
+          data-tooltip={strings.browse.copyPath}
+          onClick={() => realPath && void copyPath(realPath)}
+          onContextMenu={(event) => {
+            if (!realPath || !fullPath) return;
+            event.preventDefault();
+            openContextMenu(event, [
+              { id: "real-path", label: strings.browse.copyRealPath, onSelect: () => void copyPath(realPath) },
+              { id: "full-path", label: strings.browse.copyFullPath, onSelect: () => void copyPath(fullPath) },
+            ], { density: "compact" });
+          }}
+        >
+          {copiedPath && (copiedPath === realPath || copiedPath === fullPath)
+            ? <Check className="size-4" /> : <Copy className="size-4" />}
+        </button>
 
         {/* Inline Filter */}
         <div className="relative w-36 shrink-0 hidden sm:block">

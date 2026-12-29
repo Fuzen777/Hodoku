@@ -72,3 +72,4 @@
 - Double-click empty space in the Browse file pane to go up one level.
 - The Browse path bar reveals the current folder automatically, fades clipped edges and scrolls horizontally with the mouse wheel.
 - **Archives First** pins archives above folders in grouped and ungrouped Browse views. The toggle is off by default and remembered.
+- Click **Copy Path** for the Windows path or right-click for the full breadcrumb, including nested archives.

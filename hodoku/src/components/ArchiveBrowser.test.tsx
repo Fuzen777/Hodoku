@@ -633,6 +633,19 @@ describe("ArchiveBrowser", () => {
     expect(within(breadcrumb).getByText("Nested.zip")).toBeInTheDocument();
     expect(breadcrumb.textContent).not.toMatch(/temp|hodoku-view/i);
 
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    try {
+      const copyButton = screen.getByRole("button", { name: "Copy Path" });
+      fireEvent.click(copyButton);
+      expect(writeText).toHaveBeenCalledWith("D:\\Archives\\ClutterAndNested.zip");
+      fireEvent.contextMenu(copyButton);
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Copy Full Breadcrumb Path" }));
+      expect(writeText).toHaveBeenLastCalledWith("D:\\Archives\\ClutterAndNested.zip\\sub\\Nested.zip");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
     // Extract Selected Here targets outer archive's real disk folder.
     fireEvent.click(screen.getByLabelText("Select inside.txt"));
     fireEvent.click(screen.getByRole("button", { name: "Extract Selected Here" }));
