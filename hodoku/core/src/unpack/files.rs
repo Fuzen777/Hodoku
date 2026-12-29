@@ -408,7 +408,9 @@ pub(super) fn put_beside(
     let in_a_folder = !its_own_folder
         && match place {
             UnpackPlace::Smart => top.len() > 1,
-            UnpackPlace::ArchiveFolder => true,
+            UnpackPlace::ArchiveFolder => {
+                !matches!(top.as_slice(), [only] if only.is_dir() && is_named(only))
+            }
             UnpackPlace::InPlace => false,
         };
 

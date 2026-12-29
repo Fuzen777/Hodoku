@@ -30,6 +30,40 @@ impl DiskSpace for Disk {
 
 const ROOMY: Disk = Disk(None);
 
+#[test]
+fn placement_preserves_single_matching_folder_without_double_wrapping() {
+    use UnpackPlace::{ArchiveFolder, InPlace, Smart};
+    for (place, destination, input, expected) in [
+        (ArchiveFolder, "Out", "Game/a.txt", "Game/a.txt"),
+        (ArchiveFolder, "Out", "game/a.txt", "game/a.txt"),
+        (ArchiveFolder, "Out", "Data/a.txt", "Game/Data/a.txt"),
+        (ArchiveFolder, "Out", "Game", "Game/Game"),
+        (ArchiveFolder, "Out", "a.txt", "Game/a.txt"),
+        (Smart, "Out", "a.txt", "a.txt"),
+        (Smart, "Out", "Data/a.txt", "Data/a.txt"),
+        (Smart, "Game", "Game/a.txt", "a.txt"),
+        (InPlace, "Game", "Game/a.txt", "Game/a.txt"),
+    ] {
+        let temp = TempDir::new().unwrap();
+        let work = temp.path().join("work");
+        let output = temp.path().join(destination);
+        fs::create_dir_all(work.join(input).parent().unwrap()).unwrap();
+        fs::create_dir(&output).unwrap();
+        fs::write(work.join(input), b"sample").unwrap();
+        files::put_beside(
+            &work,
+            &output,
+            "Game",
+            place,
+            &mut |_| panic!("unexpected conflict"),
+            &mut None,
+        )
+        .unwrap();
+        assert_eq!(fs::read(output.join(expected)).unwrap(), b"sample");
+        assert!(!work.exists());
+    }
+}
+
 fn noise(length: usize) -> Vec<u8> {
     let mut state = 0x2545_F491_u32;
     (0..length)

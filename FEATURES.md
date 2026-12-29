@@ -10,6 +10,17 @@
 
 ## Unpacking Engine and Command Line
 
+For `Game.zip`, each path below is relative to the chosen destination or the archive’s parent folder.
+
+| Contents | Smart | Folder | Here |
+| --- | --- | --- | --- |
+| `a.txt` | `a.txt` | `Game/a.txt` | `a.txt` |
+| `Game/a.txt` | `Game/a.txt` | `Game/a.txt` | `Game/a.txt` |
+| `Data/a.txt` | `Data/a.txt` | `Game/Data/a.txt` | `Data/a.txt` |
+| Several top-level items | Under `Game/` | Under `Game/` | Directly in the destination |
+
+When the destination itself is named `Game`, Smart places multiple items directly there and unwraps a single matching `Game` folder.
+
 - Extracts ZIP/CBZ via `zip` (unpacking large entries >= 4 MiB in parallel while keeping small files sequential), RAR/CBR (RAR 4 and 5) via `unrar_sys`, and 7z, compressed tarballs (`.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz`, `.tar.zst`, …), ISO, CAB, WIM, spanned ZIPs (`.z01` + `.zip`), and other formats via bundled `7z.exe`.
 - Refuses non-archive executables and container documents (`.exe`, `.dll`, `.docx`, `.epub`, `.jar`, …).
 - Groups split archive parts automatically (`.part1.rar`, `.rar` + `.r00`, `.7z.001`, `.zip.001`, `.z01` + `.zip`).
