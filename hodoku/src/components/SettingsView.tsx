@@ -228,41 +228,43 @@ export function SettingsView({
         </div>
       </section>
 
-      <section className="rounded-[12px] border border-line bg-surface p-4 flex flex-col gap-3">
-        <h2 className="text-sm font-semibold text-fg">{strings.settings.contextMenuSection}</h2>
+      {!appInfo.isDev && (
+        <section className="rounded-[12px] border border-line bg-surface p-4 flex flex-col gap-3">
+          <h2 className="text-sm font-semibold text-fg">{strings.settings.contextMenuSection}</h2>
 
-        <label className="flex items-start justify-between gap-4 cursor-pointer select-none">
-          <span className="flex flex-col">
-            <span className="text-sm text-fg">{strings.settings.contextMenuEnabled}</span>
-            <span className="text-xs text-fg-muted">
-              {appInfo.portable
-                ? strings.settings.contextMenuEnabledHintPortable
-                : strings.settings.contextMenuEnabledHintInstalled}
+          <label className="flex items-start justify-between gap-4 cursor-pointer select-none">
+            <span className="flex flex-col">
+              <span className="text-sm text-fg">{strings.settings.contextMenuEnabled}</span>
+              <span className="text-xs text-fg-muted">
+                {appInfo.portable
+                  ? strings.settings.contextMenuEnabledHintPortable
+                  : strings.settings.contextMenuEnabledHintInstalled}
+              </span>
             </span>
-          </span>
-          <input
-            type="checkbox"
-            checked={settings.contextMenu.enabled ?? !appInfo.portable}
-            onChange={(event) =>
-              update({
-                contextMenu: {
-                  ...settings.contextMenu,
-                  enabled: event.target.checked,
-                },
-              })
-            }
-            className="mt-1 size-4 accent-[var(--color-accent-fill)] cursor-pointer"
-          />
-        </label>
+            <input
+              type="checkbox"
+              checked={settings.contextMenu.enabled ?? !appInfo.portable}
+              onChange={(event) =>
+                update({
+                  contextMenu: {
+                    ...settings.contextMenu,
+                    enabled: event.target.checked,
+                  },
+                })
+              }
+              className="mt-1 size-4 accent-[var(--color-accent-fill)] cursor-pointer"
+            />
+          </label>
 
-        {contextMenuStatus.registered &&
-          !contextMenuStatus.ownedByThisCopy &&
-          contextMenuStatus.holderPath && (
-            <p className="rounded-[8px] border border-line bg-control px-3 py-2 text-xs text-warning font-mono break-all">
-              {strings.settings.contextMenuOwnedElsewhere(contextMenuStatus.holderPath)}
-            </p>
-          )}
-      </section>
+          {contextMenuStatus.registered &&
+            !contextMenuStatus.ownedByThisCopy &&
+            contextMenuStatus.holderPath && (
+              <p className="rounded-[8px] border border-line bg-control px-3 py-2 text-xs text-warning font-mono break-all">
+                {strings.settings.contextMenuOwnedElsewhere(contextMenuStatus.holderPath)}
+              </p>
+            )}
+        </section>
+      )}
 
       <section className="rounded-[12px] border border-line bg-surface p-4 flex flex-col gap-4">
         <h2 className="text-sm font-semibold text-fg">
@@ -284,26 +286,30 @@ export function SettingsView({
           </span>
         </div>
 
-        <FileAssociationsPicker
-          appName="Hodoku"
-          selectedIds={
-            settings.fileAssociations.extensions ?? fileAssociationsStatus.effectiveIds
-          }
-          status={fileAssociationsStatus}
-          groups={ASSOCIATION_GROUPS}
-          presets={buildAssociationPresets(fileAssociationsStatus.entries)}
-          onChangeSelected={(extensions) =>
-            update({
-              fileAssociations: {
-                enabled: extensions.length > 0,
-                extensions,
-              },
-            })
-          }
-          onRefreshStatus={onRefreshFileAssociations}
-          onReapply={onReapplyFileAssociations}
-          onOpenDefaultApps={onOpenDefaultApps}
-        />
+        {appInfo.isDev ? (
+          <p className="text-xs text-fg-muted">{strings.settings.devLeavesWindowsAlone}</p>
+        ) : (
+          <FileAssociationsPicker
+            appName="Hodoku"
+            selectedIds={
+              settings.fileAssociations.extensions ?? fileAssociationsStatus.effectiveIds
+            }
+            status={fileAssociationsStatus}
+            groups={ASSOCIATION_GROUPS}
+            presets={buildAssociationPresets(fileAssociationsStatus.entries)}
+            onChangeSelected={(extensions) =>
+              update({
+                fileAssociations: {
+                  enabled: extensions.length > 0,
+                  extensions,
+                },
+              })
+            }
+            onRefreshStatus={onRefreshFileAssociations}
+            onReapply={onReapplyFileAssociations}
+            onOpenDefaultApps={onOpenDefaultApps}
+          />
+        )}
       </section>
 
       <section className="rounded-[12px] border border-line bg-surface p-4 flex flex-col gap-3">
@@ -401,16 +407,19 @@ export function SettingsView({
         <h2 className="text-sm font-semibold text-fg">{strings.settings.aboutSection}</h2>
 
         <WhatsNewAboutCard
-          appName={strings.appName}
+          appName={appInfo.isDev ? strings.devAppName : strings.appName}
           version={appInfo.version}
           autoOpen={settings.whatsNew.autoOpen}
           hasUnseen={hasUnseen}
           onOpenWhatsNew={onOpenWhatsNew}
           onToggleAutoOpen={(autoOpen) => update({ whatsNew: { autoOpen } })}
-          updater={updater}
+          updater={appInfo.isDev ? undefined : updater}
         />
 
-        {onMoveData && (
+        {appInfo.isDev && (
+          <p className="text-xs text-fg-muted">{strings.settings.devDataFolder(appInfo.dataFolder)}</p>
+        )}
+        {onMoveData && !appInfo.isDev && (
           <DataLocationRow
             state={{
               dataLocation: appInfo.dataLocation,

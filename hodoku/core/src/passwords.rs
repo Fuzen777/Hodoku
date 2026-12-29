@@ -19,7 +19,7 @@ pub const FILE_HEADER: &str =
 /// Environment variable overriding the default passwords file location (useful for CLI/testing).
 pub const ENV_OVERRIDE: &str = "HODOKU_PASSWORDS_FILE";
 
-/// File name inside `%LocalAppData%\Hodoku`.
+/// File name inside the folder of `%LocalAppData%` that holds it (`channel::PASSWORDS_FOLDER`).
 const FILE_NAME: &str = "archive-passwords.txt";
 
 /// Handle to the plain-text archive passwords file with cross-process locking and atomic writes.
@@ -30,7 +30,7 @@ pub struct PasswordStore {
 
 impl PasswordStore {
     /// Default shared path (`%LocalAppData%\Hodoku\archive-passwords.txt`), honoring `HODOKU_PASSWORDS_FILE`
-    /// when set and non-empty. Always uses LocalAppData, even for portable copies.
+    /// when set and non-empty. Always uses LocalAppData, even for portable copies. Hodoku Dev has its own list.
     pub fn default_path() -> io::Result<PathBuf> {
         if let Some(override_path) = std::env::var_os(ENV_OVERRIDE)
             && !override_path.is_empty()
@@ -43,7 +43,9 @@ impl PasswordStore {
                 "couldn't determine the local application data folder",
             )
         })?;
-        Ok(local_app_data.join("Hodoku").join(FILE_NAME))
+        Ok(local_app_data
+            .join(crate::channel::PASSWORDS_FOLDER)
+            .join(FILE_NAME))
     }
 
     /// Opens the store at the default shared location.

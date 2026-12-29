@@ -15,6 +15,8 @@ export type UpdateMode = "manual" | "notify" | "download" | "auto";
 
 export interface AppInfo {
   version: string;
+  /** Hodoku Dev, which runs beside the daily app with its own data. */
+  isDev: boolean;
   portable: boolean;
   installStatus: InstallStatus;
   dataLocation: DataLocationKind;

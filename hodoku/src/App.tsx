@@ -576,6 +576,8 @@ function HodokuApp() {
   );
 
   const isEmpty = queue.staged.length === 0 && queue.jobs.length === 0;
+  const appName = appInfo?.isDev ? strings.devAppName : strings.appName;
+  const appIcon = appInfo?.isDev ? "/icon-dev.svg" : "/favicon.svg";
 
   return (
     <div className="relative flex h-full flex-col overflow-hidden">
@@ -583,8 +585,11 @@ function HodokuApp() {
         height={44}
         left={
           <div className="flex items-center gap-2 pl-3">
-            <img src="/favicon.svg" alt="" className="size-5 rounded-[4px]" draggable={false} />
-            <span className="text-sm font-semibold text-fg select-none">{strings.appName}</span>
+            <img src={appIcon} alt="" className="size-5 rounded-[4px]" draggable={false} />
+            <span className="flex items-center gap-1.5 text-sm font-semibold text-fg select-none">
+              {strings.appName}
+              {appInfo?.isDev && <span className="fui-dev-pill">Dev</span>}
+            </span>
             <nav className="ml-3 flex items-center gap-1" aria-label="Main">
               <button
                 type="button"
@@ -862,8 +867,8 @@ function HodokuApp() {
         <WhatsNewModal
           open
           mode={whatsNewModalMode}
-          appName={strings.appName}
-          appIcon={<img src="/favicon.svg" alt="" className="size-10 rounded-[8px]" />}
+          appName={appName}
+          appIcon={<img src={appIcon} alt="" className="size-10 rounded-[8px]" />}
           repoUrl="https://github.com/Fuzen777/Hodoku"
           currentVersion={appInfo?.version ?? "0.0.0"}
           previousVersion={whatsNewModalMode === "post-update" ? postUpdatePreviousVersion : null}
@@ -888,8 +893,8 @@ function HodokuApp() {
         <WhatsNewModal
           open={updater.offerOpen}
           mode="offer"
-          appName={strings.appName}
-          appIcon={<img src="/favicon.svg" alt="" className="size-10 rounded-[8px]" />}
+          appName={appName}
+          appIcon={<img src={appIcon} alt="" className="size-10 rounded-[8px]" />}
           repoUrl="https://github.com/Fuzen777/Hodoku"
           currentVersion={appInfo?.version ?? "0.0.0"}
           releases={updater.offerReleases}

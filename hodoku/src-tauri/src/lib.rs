@@ -22,6 +22,7 @@ use hodoku_core::browse::{
     self, BrowseArchiveInfo, DirectoryListing, FsPlace, InspectOutcome, ViewTempSession,
 };
 use hodoku_core::cancel::CancelToken;
+use hodoku_core::channel::{APP_IDENTIFIER, IS_DEV_BUILD};
 use hodoku_core::context_menu::{self, ContextMenuStatus, WindowsRegistry};
 use hodoku_core::data_folder;
 use hodoku_core::file_associations;
@@ -57,6 +58,15 @@ use tauri_plugin_fuzen_updater::{
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
 
+const APP_NAME: &str = if IS_DEV_BUILD { "Hodoku Dev" } else { "Hodoku" };
+const APP_ICON: &str = if IS_DEV_BUILD {
+    include_str!("../../public/icon-dev.svg")
+} else {
+    include_str!("../../public/favicon.svg")
+};
+/// Dev never registers anything in Windows: the menu and the formats stay with the daily app.
+const DEV_LEAVES_WINDOWS_ALONE: &str =
+    "Hodoku Dev doesn't change the right-click menu or file types.";
 const QUEUE_EVENT_NAME: &str = "hodoku://queue";
 const NAV_EVENT_NAME: &str = "hodoku://nav";
 const BROWSE_EVENT_NAME: &str = "hodoku://browse";
@@ -176,6 +186,7 @@ fn progress_bar_state(progress: TaskbarProgress) -> ProgressBarState {
 #[serde(rename_all = "camelCase")]
 struct AppInfo {
     version: String,
+    is_dev: bool,
     portable: bool,
     install_status: InstallStatus,
     data_location: DataLocationKind,
@@ -719,6 +730,7 @@ fn app_info(
         || resolved.data_location == DataLocationKind::Local;
     AppInfo {
         version: app.package_info().version.to_string(),
+        is_dev: IS_DEV_BUILD,
         portable: resolved.install_status == InstallStatus::Portable || is_local,
         install_status: resolved.install_status,
         data_location: if is_local {
@@ -747,7 +759,7 @@ fn move_data_location(
     state: State<'_, Arc<AppState>>,
     to_local: bool,
 ) -> Result<(), String> {
-    if !cfg!(debug_assertions) {
+    if !IS_DEV_BUILD {
         state.queue.shut_down();
         state.session_passwords.clear_and_zeroize();
         state.browse_temp.cleanup();
@@ -755,7 +767,7 @@ fn move_data_location(
         app.exit(0);
         return Ok(());
     }
-    Err("Moving data beside the app is disabled in development builds.".to_owned())
+    Err("Every copy of Hodoku Dev shares one data folder, so it can't be moved.".to_owned())
 }
 
 #[tauri::command]
@@ -970,6 +982,9 @@ async fn file_associations_status(
 /// Applies the saved formats again, after another app or copy of Hodoku took them over.
 #[tauri::command]
 fn reapply_file_associations(state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    if IS_DEV_BUILD {
+        return Err(DEV_LEAVES_WINDOWS_ALONE.to_owned());
+    }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let portable = data_folder::portable_folder().is_some();
     file_associations::apply(
@@ -1007,13 +1022,13 @@ fn save_settings(
         .queue
         .set_password_prompt_timeout_secs(saved.password_prompt_timeout_secs);
     state.queue.set_drive_concurrency(saved.drive_concurrency);
-    if saved.context_menu != previous.context_menu {
+    if !IS_DEV_BUILD && saved.context_menu != previous.context_menu {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let portable = data_folder::portable_folder().is_some();
         context_menu::apply(&WindowsRegistry, &exe, &saved.context_menu, portable)
             .map_err(|e| format!("couldn't update right-click menu: {e}"))?;
     }
-    if saved.file_associations != previous.file_associations {
+    if !IS_DEV_BUILD && saved.file_associations != previous.file_associations {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let portable = data_folder::portable_folder().is_some();
         file_associations::apply(
@@ -1457,7 +1472,7 @@ fn map_update_mode(mode: CoreUpdateMode) -> PluginUpdateMode {
 }
 
 fn configure_portable_if_marked(context: &mut tauri::Context) {
-    if cfg!(debug_assertions) {
+    if IS_DEV_BUILD {
         return;
     }
     let Some(exe) = std::env::current_exe().ok() else {
@@ -1480,7 +1495,7 @@ pub fn run() {
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
     let initial_intent = args::parse_args(raw_args.iter().map(String::as_str));
     if matches!(initial_intent, LaunchIntent::RemoveHandlers) {
-        if let Ok(exe) = std::env::current_exe() {
+        if !IS_DEV_BUILD && let Ok(exe) = std::env::current_exe() {
             let _ = context_menu::unregister(&WindowsRegistry, &exe);
             let _ = file_associations::unregister(&AssociationsRegistry, &exe);
         }
@@ -1497,12 +1512,12 @@ pub fn run() {
         return;
     }
 
-    if !cfg!(debug_assertions)
+    if !IS_DEV_BUILD
         && let Some(move_request) = DataMoveRequest::parse_args(&raw_args)
         && let Ok(exe) = std::env::current_exe()
         && let Some(app_root) = exe.parent()
     {
-        let app_data_dir = real_local_app_data_dir("io.github.fuzen777.hodoku");
+        let app_data_dir = real_local_app_data_dir(APP_IDENTIFIER);
         let _ = move_data_for_restart(
             app_root,
             &app_data_dir,
@@ -1514,6 +1529,7 @@ pub fn run() {
     let startup_args = handle_startup_args();
 
     let mut context = tauri::generate_context!();
+    tauri_plugin_fuzen_dev::apply_channel(&mut context, IS_DEV_BUILD);
     configure_portable_if_marked(&mut context);
 
     let startup_intents = Arc::new(Mutex::new(StartupIntentBuffer::default()));
@@ -1534,7 +1550,7 @@ pub fn run() {
             .unwrap_or(PluginUpdateMode::Notify)
     };
 
-    let builder = tauri::Builder::default()
+    let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(
             move |app, raw_args, _cwd| {
                 let intent = args::parse_args(raw_args.into_iter().skip(1));
@@ -1561,15 +1577,20 @@ pub fn run() {
         .plugin(
             tauri_plugin_fuzen_notifications::Builder::new()
                 .app_identity(AppIdentity {
-                    id: "hodoku".to_owned(),
-                    name: "Hodoku".to_owned(),
+                    id: if IS_DEV_BUILD { "hodoku-dev" } else { "hodoku" }.to_owned(),
+                    name: APP_NAME.to_owned(),
                     short_name: Some("HD".to_owned()),
-                    icon_svg: Some(include_str!("../../public/favicon.svg").to_owned()),
+                    icon_svg: Some(APP_ICON.to_owned()),
                 })
                 .build(),
         );
 
+    if IS_DEV_BUILD {
+        builder = builder.plugin(tauri_plugin_fuzen_dev::init());
+    }
+
     let updater_builder = tauri_plugin_fuzen_updater::Builder::new()
+        .dev_build(IS_DEV_BUILD)
         .companion_paths(["cli", "resources"])
         .initial_mode(initial_mode)
         .is_busy(move || {
@@ -1657,9 +1678,7 @@ pub fn run() {
                 LaunchIntent::QuitForPublish { .. } => LaunchMode::Manual,
             };
 
-            if !cfg!(debug_assertions)
-                && let Ok(exe) = std::env::current_exe()
-            {
+            if !IS_DEV_BUILD && let Ok(exe) = std::env::current_exe() {
                 let portable = data_folder::portable_folder().is_some();
                 if current_settings.context_menu.is_enabled(portable) {
                     let _ = context_menu::apply(

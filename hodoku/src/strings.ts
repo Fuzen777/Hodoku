@@ -1,5 +1,6 @@
 export const strings = {
   appName: "Hodoku",
+  devAppName: "Hodoku Dev",
   nav: {
     extract: "Extract",
     browse: "Browse",
@@ -198,6 +199,8 @@ export const strings = {
     cancel: "Cancel",
   },
   settings: {
+    devLeavesWindowsAlone: "Hodoku Dev never adds right-click entries or opens files from Windows. Those stay with Hodoku.",
+    devDataFolder: (folder: string) => `Every copy of Hodoku Dev on this PC keeps its data in ${folder}.`,
     title: "Settings",
     defaultsSection: "Extraction Defaults",
     defaultPlace: "Default Placement",

@@ -50,7 +50,7 @@ pub fn portable_folder() -> Option<&'static Path> {
 /// Resolves Hodoku's data folder:
 /// 1. Local data folder (`<exe_dir>\data`) when configured via `.meta.json` / legacy marker.
 /// 2. `HODOKU_DATA_DIR` in debug builds (never overrides release installs).
-/// 3. `%LocalAppData%\Hodoku`.
+/// 3. `%LocalAppData%\Hodoku`, or the folder of Hodoku Dev.
 pub fn resolve(debug_build: bool, app_local_data_dir: Option<PathBuf>) -> Option<PathBuf> {
     if let Some(root) = portable_folder() {
         return Some(root.join(PORTABLE_DATA_FOLDER));
@@ -64,7 +64,7 @@ pub fn resolve(debug_build: bool, app_local_data_dir: Option<PathBuf>) -> Option
     if let Some(dir) = app_local_data_dir {
         return Some(dir);
     }
-    dirs::data_local_dir().map(|dir| dir.join("Hodoku"))
+    dirs::data_local_dir().map(|dir| dir.join(crate::channel::PASSWORDS_FOLDER))
 }
 
 #[cfg(test)]

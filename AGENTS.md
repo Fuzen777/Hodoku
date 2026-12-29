@@ -24,6 +24,8 @@ title: AGENTS
 | `Scripts/Check.cmd` | Runs `cargo fmt --check`, Clippy, `cargo test`, and `npm run check`. |
 | `Scripts/Generate-Icons.mjs` | Zero-dependency headless Chrome/Edge icon generator. |
 | `Scripts/Hodoku - Build-Portable.cmd` | Builds and publishes portable Hodoku to `D:\Apps\Fuzen\Hodoku` via `Apps/Publish-Portable.ps1`. |
+| `Scripts/Hodoku Dev - Build-Portable.cmd` | Builds the optimized Hodoku Dev into `D:\Dev\Apps\Hodoku Dev` and opens it, leaving the daily app alone. |
+| `Scripts/Dev.cmd` | Runs Hodoku Dev with live reload. |
 | `Scripts/Hodoku - TopUp-TestGround.cmd` | Creates or tops up the full v1 test archive matrix in `D:\Dev\hodoku\test-ground` (pass `-Reset` to rebuild clean). |
 
 ## Building and Testing
@@ -39,6 +41,8 @@ title: AGENTS
 
 - Settings live in `<data_folder>/settings.json` (`%LocalAppData%\Hodoku` for installed copies, `<exe_dir>\data` when `.meta.json` selects `local` or legacy `.portable.txt` sits beside `Hodoku.exe`, overrideable in debug via `HODOKU_DATA_DIR`).
 - The shared archive passwords list always sits at `%LocalAppData%\Hodoku\archive-passwords.txt` (even for portable copies), plain text, one password per line, most recently used first.
+- **Hodoku Dev is a separate app** (`io.github.fuzen777.hodoku.dev`) with its own data and passwords in `%LocalAppData%\io.github.fuzen777.hodoku.dev`. Every debug build is Dev, and so is an optimized one compiled with `FUZEN_CHANNEL=dev`. Ask `hodoku_core::channel::IS_DEV_BUILD`, never `debug_assertions`, before touching data or the registry: Dev registers no right-click entries or file types and never updates itself.
+- After changing the app icon, redraw Dev's with Fuzen-Kit's `scripts/dev-icon.mjs` into `hodoku/src-tauri/icons/dev/` and `hodoku/public/icon-dev.svg`.
 - Override passwords path with `HODOKU_PASSWORDS_FILE` and `7z.exe` with `HODOKU_7Z_PATH`.
 
 ## Versioning and Issue Tracking

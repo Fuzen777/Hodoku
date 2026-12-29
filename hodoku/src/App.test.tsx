@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { JobRow } from "./components/JobRow";
 import { QueueSection } from "./components/QueueSection";
 import { SettingsView } from "./components/SettingsView";
@@ -129,6 +129,7 @@ describe("Backdrop options", () => {
       <SettingsView
         appInfo={{
           version: "0.1.24",
+          isDev: false,
           portable: false,
           installStatus: "installed",
           dataLocation: "appdata",
@@ -255,6 +256,7 @@ describe("Backdrop options", () => {
       <SettingsView
         appInfo={{
           version: "0.1.24",
+          isDev: false,
           portable: true,
           installStatus: "portable",
           dataLocation: "local",
@@ -395,5 +397,20 @@ describe("QueueSection grouping", () => {
     );
     expect(screen.queryByRole("button", { name: /^Finished/i })).not.toBeInTheDocument();
     expect(screen.getByText("Done.zip")).toBeInTheDocument();
+  });
+});
+
+describe("Hodoku Dev", () => {
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  it("shows the Dev pill and leaves out what it never changes in Windows", async () => {
+    window.history.replaceState(null, "", "/?dev");
+    vi.resetModules();
+    const { App: DevApp } = await import("./App");
+    render(<DevApp />);
+    expect(await screen.findByText("Dev")).toHaveClass("fui-dev-pill");
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(await screen.findByText(/never adds right-click entries/)).toBeInTheDocument();
+    expect(screen.queryByText("Context Menu")).not.toBeInTheDocument();
   });
 });
