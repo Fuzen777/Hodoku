@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -1104,6 +1105,40 @@ export function ArchiveBrowser({
     return splitWindowsPath(p);
   }, [effectiveArchiveFolder, folderListing, mode]);
 
+  const pathBarRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const bar = pathBarRef.current;
+    if (!bar) return;
+    const updateFade = () => {
+      const left = bar.scrollLeft > 0;
+      const right = bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 1;
+      bar.style.maskImage = left || right
+        ? `linear-gradient(to right, ${left ? "transparent, black 16px" : "black"}, ${right ? "black calc(100% - 16px), transparent" : "black"})`
+        : "";
+    };
+    const revealEnd = () => {
+      bar.scrollLeft = Math.max(0, bar.scrollWidth - bar.clientWidth);
+      updateFade();
+    };
+    const scrollPath = (event: WheelEvent) => {
+      if (event.ctrlKey || !event.deltaY || bar.scrollWidth <= bar.clientWidth) return;
+      event.preventDefault();
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? bar.clientWidth : 1;
+      bar.scrollLeft += event.deltaY * unit;
+      updateFade();
+    };
+    revealEnd();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(revealEnd);
+    observer?.observe(bar);
+    bar.addEventListener("scroll", updateFade);
+    bar.addEventListener("wheel", scrollPath, { passive: false });
+    return () => {
+      observer?.disconnect();
+      bar.removeEventListener("scroll", updateFade);
+      bar.removeEventListener("wheel", scrollPath);
+    };
+  }, [folderBreadcrumbs, parentFrames, archive, locked, currentDir]);
+
   const canGoBack = historyIndex > 0;
   const canGoForward = historyIndex >= 0 && historyIndex < history.length - 1;
   const canGoUp =
@@ -1811,6 +1846,8 @@ export function ArchiveBrowser({
         {/* Clickable Breadcrumb Address Bar */}
         <nav
           aria-label="Browse Path"
+          ref={pathBarRef}
+          style={{ scrollbarWidth: "none", whiteSpace: "nowrap" }}
           className="flex h-7 flex-1 min-w-[140px] items-center gap-0.5 overflow-x-auto rounded-[6px] border border-line bg-control px-2 text-xs"
         >
           {folderBreadcrumbs.map((crumb, idx) => (
@@ -1819,6 +1856,7 @@ export function ArchiveBrowser({
               <button
                 type="button"
                 onClick={() => void loadFolder(crumb.path)}
+                data-tooltip={crumb.label}
                 className={`rounded-[4px] px-1 py-0.5 cursor-pointer transition-colors ${
                   mode === "folder" && idx === folderBreadcrumbs.length - 1
                     ? "font-medium text-fg"
@@ -1843,6 +1881,7 @@ export function ArchiveBrowser({
                     )}
                     <button
                       type="button"
+                      data-tooltip={frame.name}
                       onClick={() =>
                         void loadArchive(
                           frame.archivePath,
@@ -1864,6 +1903,7 @@ export function ArchiveBrowser({
                         <ChevronRight className="size-3 text-fg-muted" />
                         <button
                           type="button"
+                          data-tooltip={crumb.label}
                           onClick={() =>
                             void loadArchive(
                               frame.archivePath,
@@ -1892,6 +1932,7 @@ export function ArchiveBrowser({
                 onClick={() => {
                   if (archive) navigateToDir("");
                 }}
+                data-tooltip={archive?.name ?? locked?.name}
                 className={`inline-flex shrink-0 items-center gap-1 rounded-[4px] px-1.5 py-0.5 cursor-pointer transition-colors ${
                   breadcrumbs.length === 0
                     ? "font-medium text-fg bg-active-fill"
@@ -1908,6 +1949,7 @@ export function ArchiveBrowser({
                     <button
                       type="button"
                       onClick={() => navigateToDir(crumb.path)}
+                      data-tooltip={crumb.label}
                       className={`rounded-[4px] px-1 py-0.5 cursor-pointer transition-colors ${
                         idx === breadcrumbs.length - 1
                           ? "font-medium text-fg"

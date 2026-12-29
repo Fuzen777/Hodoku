@@ -93,8 +93,14 @@ describe("ArchiveBrowser", () => {
     expect(within(list).getByText("cover.png")).toBeInTheDocument();
 
     // Double-click virtual folder `docs` to descend.
+    const pathBar = screen.getByRole("navigation", { name: "Browse Path" });
+    Object.defineProperties(pathBar, { scrollWidth: { value: 500 }, clientWidth: { value: 200 } });
     fireEvent.doubleClick(within(list).getByText("docs"));
     await within(list).findByText("readme.txt");
+    expect(pathBar.scrollLeft).toBe(300);
+    fireEvent.wheel(pathBar, { deltaY: -100 });
+    expect(pathBar.scrollLeft).toBe(200);
+    expect(pathBar.style.maskImage).toContain("transparent");
     expect(within(list).getByText("sub")).toBeInTheDocument();
 
     fireEvent.doubleClick(list.parentElement!);
@@ -380,23 +386,24 @@ describe("ArchiveBrowser", () => {
   });
 
   it("progressively hides secondary list columns when the center pane narrows", async () => {
-    let observerCallback: ResizeObserverCallback | null = null;
+    const observers = new Set<ResizeObserverCallback>();
     class MockResizeObserver {
+      callback: ResizeObserverCallback;
       constructor(cb: ResizeObserverCallback) {
-        observerCallback = cb;
+        this.callback = cb;
       }
-      observe() {}
+      observe() { observers.add(this.callback); }
       unobserve() {}
-      disconnect() {}
+      disconnect() { observers.delete(this.callback); }
     }
     vi.stubGlobal("ResizeObserver", MockResizeObserver);
 
     const emitWidth = (width: number) => {
       act(() => {
-        observerCallback?.(
+        observers.forEach((callback) => callback(
           [{ contentRect: { width } } as ResizeObserverEntry],
           {} as ResizeObserver,
-        );
+        ));
       });
     };
 

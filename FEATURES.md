@@ -70,3 +70,4 @@
 - Includes an inline **Extract All** drawer (`Smart` / `Folder` / `Here`, output folder picker, and `Delete Archive After Extracting`) and inline password prompts (`Save for Future` checked by default) for both hidden-header archives and visible-header encrypted entries.
 - Remembers sidebar state/width, Details inspector visibility, List/Grid view, Group by Type, sort order, and last browsed folder across launches.
 - Double-click empty space in the Browse file pane to go up one level.
+- The Browse path bar reveals the current folder automatically, fades clipped edges and scrolls horizontally with the mouse wheel.
