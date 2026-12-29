@@ -69,3 +69,4 @@
 - Supports partial browsing of incomplete split archives: lists readable entries from available volumes alongside a non-blocking warning banner naming the missing part, disables **Extract All**, and allows opening or selectively extracting files contained in present parts (failing cleanly if an entry spans a missing volume), while full extraction in **Extract** continues rejecting incomplete sets upfront.
 - Includes an inline **Extract All** drawer (`Smart` / `Folder` / `Here`, output folder picker, and `Delete Archive After Extracting`) and inline password prompts (`Save for Future` checked by default) for both hidden-header archives and visible-header encrypted entries.
 - Remembers sidebar state/width, Details inspector visibility, List/Grid view, Group by Type, sort order, and last browsed folder across launches.
+- Double-click empty space in the Browse file pane to go up one level.

@@ -1131,6 +1131,7 @@ export function ArchiveBrowser({
     return (
       <li
         key={row.key}
+        data-browse-item=""
         onClick={(event) => handleRowClick(row, event)}
         onDoubleClick={() => handleRowDoubleClick(row)}
         onContextMenu={(event) => handleRowContextMenu(row, event)}
@@ -1243,6 +1244,7 @@ export function ArchiveBrowser({
     return (
       <div
         key={row.key}
+        data-browse-item=""
         onClick={(event) => handleRowClick(row, event)}
         onDoubleClick={() => handleRowDoubleClick(row)}
         onContextMenu={(event) => handleRowContextMenu(row, event)}
@@ -1699,6 +1701,11 @@ export function ArchiveBrowser({
         {/* Scrollable file area */}
         <div
           className="flex-1 min-h-0 overflow-y-auto"
+          onDoubleClick={(event) => {
+            if (canGoUp && !(event.target as Element).closest("[data-browse-item], h2, button, input")) {
+              handleUp();
+            }
+          }}
           onClick={() => {
             if (selectedPaths.size > 0) setSelectedPaths(new Set());
           }}

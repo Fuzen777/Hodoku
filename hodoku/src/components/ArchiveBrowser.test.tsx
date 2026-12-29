@@ -97,6 +97,11 @@ describe("ArchiveBrowser", () => {
     await within(list).findByText("readme.txt");
     expect(within(list).getByText("sub")).toBeInTheDocument();
 
+    fireEvent.doubleClick(list.parentElement!);
+    await within(list).findByText("cover.png");
+    fireEvent.doubleClick(within(list).getByText("docs"));
+    await within(list).findByText("readme.txt");
+
     // Filter recursively for `notes`.
     fireEvent.change(screen.getByPlaceholderText("Filter Files…"), {
       target: { value: "notes" },
