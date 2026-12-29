@@ -9,3 +9,6 @@ target/
 # The folder's icon in Explorer.
 /desktop.ini
 /folder-icon.ico
+
+# Koma tasks are kept in a private repository.
+/.tasks/
