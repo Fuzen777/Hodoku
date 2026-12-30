@@ -49,6 +49,9 @@ export function JobRow({
   const [applyToAll, setApplyToAll] = useState(false);
 
   const { status, progress } = job;
+  const conflict = status.kind === "needsConflict" ? status.conflict : null;
+  const canMerge = conflict?.existingIsDir && conflict.incomingIsDir;
+  const differing = conflict?.differingFiles ?? 0;
   const fraction = progressFraction(progress);
 
   const handlePasswordSubmit = (event: FormEvent) => {
@@ -309,12 +312,14 @@ export function JobRow({
         <div className="rounded-[8px] border border-warning-border bg-warning-fill p-3 flex flex-col gap-2.5">
           <div className="text-xs text-fg">
             <p className="font-medium break-all">
-              {strings.conflict.detail(status.conflict.existingPath)}
+              {differing ? `${differing} differing file(s) · First: ${status.conflict.existingPath}` : strings.conflict.detail(status.conflict.existingPath)}
             </p>
-            <p className="mt-0.5 text-fg-secondary">{strings.conflict.replaceHint}</p>
+            <p className="mt-0.5 text-fg-secondary">
+              {differing ? "Choose once for all differing files. Keep Existing retains the archive." : strings.conflict.replaceHint}
+            </p>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="inline-flex items-center gap-2 text-xs text-fg-secondary cursor-pointer select-none">
+            {!differing && <label className="inline-flex items-center gap-2 text-xs text-fg-secondary cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={applyToAll}
@@ -322,26 +327,26 @@ export function JobRow({
                 className="size-3.5 accent-[var(--color-accent-fill)] cursor-pointer"
               />
               <span>{strings.conflict.applyToAll}</span>
-            </label>
-            <div className="flex items-center gap-1.5">
-              <Button
-                variant="danger"
-                size="sm"
-                onClick={() => onResolveConflict(job.id, "replace", applyToAll)}
-              >
-                {strings.conflict.replace}
-              </Button>
+            </label>}
+            <div className="flex flex-wrap items-center gap-1.5">
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => onResolveConflict(job.id, "skip", applyToAll)}
+                onClick={() => onResolveConflict(job.id, "replace", !differing && applyToAll)}
               >
-                {strings.conflict.skip}
+                {strings.conflict.replace}
               </Button>
-              <Button
-                variant="primary"
+              {differing > 0 && <Button
+                variant="secondary"
                 size="sm"
-                onClick={() => onResolveConflict(job.id, "keepBoth", applyToAll)}
+                onClick={() => onResolveConflict(job.id, "skip", false)}
+              >
+                Keep Existing
+              </Button>}
+              <Button
+                variant={canMerge ? "secondary" : "primary"}
+                size="sm"
+                onClick={() => onResolveConflict(job.id, "keepBoth", !differing && applyToAll)}
               >
                 {strings.conflict.keepBoth}
               </Button>
@@ -352,6 +357,11 @@ export function JobRow({
               >
                 {strings.conflict.cancel}
               </Button>
+              {canMerge && (
+                <Button size="sm" variant="primary" onClick={() => onResolveConflict(job.id, "merge", applyToAll)}>
+                  Merge
+                </Button>
+              )}
             </div>
           </div>
         </div>

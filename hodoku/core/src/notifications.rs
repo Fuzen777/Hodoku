@@ -181,6 +181,7 @@ mod tests {
             2,
             JobStatus::NeedsConflict {
                 conflict: ConflictInfo {
+                    differing_files: 0,
                     existing_path: r"D:\a.txt".to_owned(),
                     name: "a.txt".to_owned(),
                     incoming_is_dir: false,
@@ -202,6 +203,7 @@ mod tests {
             2,
             JobStatus::NeedsConflict {
                 conflict: ConflictInfo {
+                    differing_files: 0,
                     existing_path: r"D:\b.txt".to_owned(),
                     name: "b.txt".to_owned(),
                     incoming_is_dir: false,

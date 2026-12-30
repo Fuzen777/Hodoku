@@ -20,8 +20,8 @@ use crate::room::{self, DiskSpace, SystemDisks};
 use crate::session_passwords::SessionPasswords;
 use crate::settings::{DEFAULT_PASSWORD_PROMPT_TIMEOUT_SECS, MAX_DRIVE_CONCURRENCY};
 use crate::unpack::{
-    self, ArchiveSet, Conflict, ConflictAction, ConflictResolution, PreflightResult, Progress,
-    Request, SelectiveRequest, UnpackError, UnpackPlace, UnpackProblem, is_supported_archive_path,
+    self, ArchiveSet, Conflict, ConflictResolution, PreflightResult, Progress, Request,
+    SelectiveRequest, UnpackError, UnpackPlace, UnpackProblem, is_supported_archive_path,
     recycle_archive_if_complete, sets_among, temp_work_folder_in,
 };
 use crate::window_delay::estimate_remaining_secs;
@@ -39,6 +39,7 @@ pub type JobId = u64;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConflictInfo {
+    pub differing_files: usize,
     pub existing_path: String,
     pub name: String,
     pub incoming_is_dir: bool,
@@ -48,6 +49,7 @@ pub struct ConflictInfo {
 impl From<&Conflict> for ConflictInfo {
     fn from(value: &Conflict) -> Self {
         Self {
+            differing_files: value.differing_files,
             existing_path: value.existing_path.display().to_string(),
             name: value.name.clone(),
             incoming_is_dir: value.incoming_is_dir,
@@ -253,7 +255,6 @@ struct RunJobArgs {
     pause: PauseToken,
     pending_pw: Option<(String, bool)>,
     session_password: Option<String>,
-    remembered_conflict: Option<ConflictAction>,
     selection: Option<SelectionSpec>,
 }
 
@@ -269,7 +270,6 @@ struct JobEntry {
     pending_password: Option<(String, bool)>,
     session_password: Option<String>,
     wrong_attempts: u32,
-    remembered_conflict: Option<ConflictAction>,
     conflict_waiter: Option<Arc<ConflictWaiter>>,
     selection: Option<SelectionSpec>,
 }
@@ -729,7 +729,6 @@ impl ExtractionQueue {
                     pending_password: None,
                     session_password: None,
                     wrong_attempts: 0,
-                    remembered_conflict: None,
                     conflict_waiter: None,
                     selection: None,
                 });
@@ -1208,7 +1207,6 @@ impl ExtractionQueue {
                 pending_password: None,
                 session_password: initial_password,
                 wrong_attempts: 0,
-                remembered_conflict: None,
                 conflict_waiter: None,
                 selection: Some(selection),
             });
@@ -1292,11 +1290,6 @@ impl ExtractionQueue {
             let Some(job) = inner.jobs.iter_mut().find(|j| j.snapshot.id == job_id) else {
                 return;
             };
-            if let Some(res) = resolution
-                && res.apply_to_all
-            {
-                job.remembered_conflict = Some(res.action);
-            }
             job.conflict_waiter.take()
         };
         if let Some(waiter) = waiter {
@@ -1439,7 +1432,6 @@ impl ExtractionQueue {
             let drive = job.drive.clone();
             job.cancel = CancelToken::new();
             job.pause = PauseToken::new();
-            job.remembered_conflict = None;
             job.snapshot.status = JobStatus::Queued;
             job.snapshot.progress = Progress::default();
             job.snapshot.bytes_per_sec = 0.0;
@@ -1614,7 +1606,6 @@ impl ExtractionQueue {
                         pause: job.pause.clone(),
                         pending_pw,
                         session_password: job.session_password.clone(),
-                        remembered_conflict: job.remembered_conflict,
                         selection: job.selection.clone(),
                     };
                     let snap = build_snapshot(&inner);
@@ -1641,14 +1632,12 @@ impl ExtractionQueue {
             pause,
             pending_pw,
             session_password,
-            mut remembered_conflict,
             selection,
         } = args;
         let set = &set;
         let target_folder = target_folder.as_deref();
         let cancel = &cancel;
         let pause = &pause;
-        let remembered_conflict = &mut remembered_conflict;
         let mut candidates = Vec::new();
         let mut user_supplied_pw: Option<(String, bool)> = None;
         if let Some((pw, save)) = pending_pw {
@@ -1709,12 +1698,6 @@ impl ExtractionQueue {
         };
 
         let mut on_conflict = |conflict: &Conflict| -> Option<ConflictResolution> {
-            if let Some(action) = *remembered_conflict {
-                return Some(ConflictResolution {
-                    action,
-                    apply_to_all: true,
-                });
-            }
             let waiter = Arc::new(ConflictWaiter::new());
             let snapshot = {
                 let mut inner = self
@@ -1736,11 +1719,6 @@ impl ExtractionQueue {
             self.emit_snapshot(snapshot);
 
             let answer = waiter.wait(cancel);
-            if let Some(res) = answer
-                && res.apply_to_all
-            {
-                *remembered_conflict = Some(res.action);
-            }
             if answer.is_some() {
                 let snap = {
                     let mut inner = self
@@ -2008,6 +1986,7 @@ fn normalize_path_key(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::unpack::ConflictAction;
     use std::fs::File;
     use std::io::Write;
     use zip::write::SimpleFileOptions;

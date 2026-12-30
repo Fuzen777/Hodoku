@@ -56,7 +56,7 @@ fn placement_preserves_single_matching_folder_without_double_wrapping() {
             "Game",
             place,
             &mut |_| panic!("unexpected conflict"),
-            &mut None,
+            &CancelToken::new(),
         )
         .unwrap();
         assert_eq!(fs::read(output.join(expected)).unwrap(), b"sample");

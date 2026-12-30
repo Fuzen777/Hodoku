@@ -213,6 +213,7 @@ mod tests {
                 1,
                 JobStatus::NeedsConflict {
                     conflict: ConflictInfo {
+                        differing_files: 0,
                         existing_path: r"D:\A".to_owned(),
                         name: "A".to_owned(),
                         incoming_is_dir: false,

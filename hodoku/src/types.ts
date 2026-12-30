@@ -1,5 +1,5 @@
 export type UnpackPlace = "smart" | "archiveFolder" | "inPlace";
-export type ConflictAction = "replace" | "skip" | "keepBoth";
+export type ConflictAction = "replace" | "skip" | "keepBoth" | "merge";
 export type Theme = "auto" | "light" | "dark";
 export type WindowBackdrop = "solid" | "mica" | "micaAlt" | "acrylic";
 
@@ -100,6 +100,7 @@ export interface Progress {
 }
 
 export interface ConflictInfo {
+  differingFiles?: number;
   existingPath: string;
   name: string;
   incomingIsDir: boolean;

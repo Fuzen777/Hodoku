@@ -28,6 +28,64 @@ fn make_zip(path: &Path, entries: &[(&str, &[u8])], password: Option<&str>) {
 }
 
 #[test]
+fn merge_preflights_before_writing_and_respects_script_policy() {
+    for policy in ["merge", "merge-skip", "merge-replace", "merge-keep-both"] {
+        let dir = TempDir::new().unwrap();
+        let zip = dir.path().join("Game.zip");
+        make_zip(
+            &zip,
+            &[
+                ("Data/new", b"new"),
+                ("Data/same", b"same"),
+                ("Data/file.txt", b"new"),
+                ("Data/file (2).txt", b"extra"),
+            ],
+            None,
+        );
+        let dest = dir.path().join("Game/Data");
+        fs::create_dir_all(&dest).unwrap();
+        fs::write(dest.join("file.txt"), b"old").unwrap();
+        fs::write(dest.join("same"), b"same").unwrap();
+        fs::write(dest.join("other"), b"other").unwrap();
+        let out = Command::new(bin())
+            .args([
+                "extract",
+                "--no-saved-passwords",
+                "--place",
+                "folder",
+                "--json",
+                "--conflict",
+                policy,
+            ])
+            .arg(&zip)
+            .output()
+            .unwrap();
+        assert_eq!(
+            out.status.success(),
+            policy != "merge",
+            "{policy}: {:?}",
+            out
+        );
+        assert_eq!(
+            fs::read(dest.join("file.txt")).unwrap(),
+            if policy == "merge-replace" {
+                b"new"
+            } else {
+                b"old"
+            }
+        );
+        assert_eq!(fs::read(dest.join("other")).unwrap(), b"other");
+        assert_eq!(dest.join("new").exists(), policy != "merge");
+        assert!(!dest.join("same (2)").exists());
+        if policy == "merge-keep-both" {
+            assert_eq!(fs::read(dest.join("file (2).txt")).unwrap(), b"extra");
+            assert_eq!(fs::read(dest.join("file (3).txt")).unwrap(), b"new");
+        }
+        assert!(zip.exists());
+    }
+}
+
+#[test]
 fn extracts_lists_and_reports_distinct_exit_codes() {
     let dir = TempDir::new().unwrap();
     let pw_file = dir.path().join("passwords.txt");

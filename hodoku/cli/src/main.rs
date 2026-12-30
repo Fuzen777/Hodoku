@@ -115,6 +115,10 @@ impl From<PlaceArg> for UnpackPlace {
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum ConflictArg {
+    Merge,
+    MergeReplace,
+    MergeSkip,
+    MergeKeepBoth,
     Ask,
     Replace,
     Skip,
@@ -192,64 +196,49 @@ fn load_passwords(
 }
 
 fn prompt_conflict(conflict: &Conflict) -> Option<ConflictResolution> {
-    let kind = if conflict.existing_is_dir {
-        "folder"
+    let folders = conflict.incoming_is_dir && conflict.existing_is_dir;
+    let batch = conflict.differing_files > 0;
+    if batch {
+        eprintln!(
+            "{} files differ. First: {}",
+            conflict.differing_files,
+            conflict.existing_path.display()
+        );
+        eprint!("[R]eplace / Keep [E]xisting / [K]eep both / [C]ancel: ");
     } else {
-        "file"
-    };
-    eprint!(
-        "Conflict: {kind} already exists at {}\n  [R]eplace / [S]kip / [K]eep both / Replace [A]ll / S[p]ip all / Keep [B]oth all / [C]ancel: ",
-        conflict.existing_path.display()
-    );
-    let _ = io::stderr().flush();
+        eprintln!(
+            "Already exists: {}. Replace recycles the whole existing item.",
+            conflict.existing_path.display()
+        );
+        if folders {
+            eprint!("[M]erge / Merge a[L]l folders / ");
+        }
+        eprint!("[R]eplace / [K]eep both / Replace [A]ll / Keep [B]oth all / [C]ancel: ");
+    }
     loop {
+        let _ = io::stderr().flush();
         let mut line = String::new();
         if io::stdin().read_line(&mut line).ok()? == 0 {
             return None;
         }
-        match line.trim().to_ascii_lowercase().as_str() {
-            "r" | "replace" => {
-                return Some(ConflictResolution {
-                    action: ConflictAction::Replace,
-                    apply_to_all: false,
-                });
-            }
-            "s" | "skip" => {
-                return Some(ConflictResolution {
-                    action: ConflictAction::Skip,
-                    apply_to_all: false,
-                });
-            }
-            "k" | "keep" | "keep-both" | "keep both" => {
-                return Some(ConflictResolution {
-                    action: ConflictAction::KeepBoth,
-                    apply_to_all: false,
-                });
-            }
-            "a" | "replace-all" | "replace all" => {
-                return Some(ConflictResolution {
-                    action: ConflictAction::Replace,
-                    apply_to_all: true,
-                });
-            }
-            "p" | "skip-all" | "skip all" => {
-                return Some(ConflictResolution {
-                    action: ConflictAction::Skip,
-                    apply_to_all: true,
-                });
-            }
-            "b" | "keep-both-all" | "keep both all" => {
-                return Some(ConflictResolution {
-                    action: ConflictAction::KeepBoth,
-                    apply_to_all: true,
-                });
-            }
+        let (action, apply_to_all) = match line.trim().to_ascii_lowercase().as_str() {
+            "m" | "merge" if folders => (ConflictAction::Merge, false),
+            "l" | "merge-all" if folders => (ConflictAction::Merge, true),
+            "e" | "keep-existing" if batch => (ConflictAction::Skip, false),
+            "r" | "replace" => (ConflictAction::Replace, false),
+            "k" | "keep" | "keep-both" | "keep both" => (ConflictAction::KeepBoth, false),
+            "a" | "replace-all" | "replace all" if !batch => (ConflictAction::Replace, true),
+            "b" | "keep-both-all" | "keep both all" if !batch => (ConflictAction::KeepBoth, true),
             "c" | "cancel" => return None,
             _ => {
-                eprint!("Please choose R, S, K, A, P, B, or C: ");
-                let _ = io::stderr().flush();
+                eprint!("Choose one of the listed actions: ");
+                continue;
             }
-        }
+        };
+        return Some(ConflictResolution {
+            action,
+            apply_to_all,
+        });
     }
 }
 
@@ -368,15 +357,39 @@ fn run_extract(opts: ExtractOptions, cancel: &CancelToken) -> ExitCode {
             }
         };
 
-        let mut remembered_action: Option<ConflictAction> = None;
+        let mut unresolved = None;
         let mut on_conflict = |conflict: &Conflict| -> Option<ConflictResolution> {
-            if let Some(action) = remembered_action {
-                return Some(ConflictResolution {
-                    action,
-                    apply_to_all: true,
-                });
-            }
             match resolved_conflict {
+                ConflictArg::Merge
+                | ConflictArg::MergeReplace
+                | ConflictArg::MergeSkip
+                | ConflictArg::MergeKeepBoth => {
+                    let action = if conflict.differing_files == 0
+                        && conflict.existing_is_dir == conflict.incoming_is_dir
+                    {
+                        ConflictAction::Merge
+                    } else {
+                        match resolved_conflict {
+                            ConflictArg::MergeReplace => ConflictAction::Replace,
+                            ConflictArg::MergeSkip => ConflictAction::Skip,
+                            ConflictArg::MergeKeepBoth => ConflictAction::KeepBoth,
+                            _ if io::stdin().is_terminal() && !json => {
+                                return prompt_conflict(conflict);
+                            }
+                            _ => {
+                                unresolved = Some(format!(
+                                    "Unresolved merge conflict at {}. Choose merge-replace, merge-skip or merge-keep-both.",
+                                    conflict.existing_path.display()
+                                ));
+                                return None;
+                            }
+                        }
+                    };
+                    Some(ConflictResolution {
+                        action,
+                        apply_to_all: false,
+                    })
+                }
                 ConflictArg::Replace => Some(ConflictResolution {
                     action: ConflictAction::Replace,
                     apply_to_all: true,
@@ -399,11 +412,7 @@ fn run_extract(opts: ExtractOptions, cancel: &CancelToken) -> ExitCode {
                     if !quiet && !json && last_percent.get().is_some() {
                         eprintln!();
                     }
-                    let res = prompt_conflict(conflict)?;
-                    if res.apply_to_all {
-                        remembered_action = Some(res.action);
-                    }
-                    Some(res)
+                    prompt_conflict(conflict)
                 }
             }
         };
@@ -469,6 +478,20 @@ fn run_extract(opts: ExtractOptions, cancel: &CancelToken) -> ExitCode {
                         unpacked.files.len()
                     );
                 }
+            }
+            Err(UnpackError::Cancelled) if unresolved.is_some() => {
+                let message = unresolved.unwrap_or_default();
+                if json {
+                    emit_json(&JsonEvent::Error {
+                        archive: name,
+                        code: 1,
+                        kind: "conflict",
+                        message,
+                    });
+                } else {
+                    eprintln!("{message}");
+                }
+                worst_code = worst_code.max(1);
             }
             Err(UnpackError::Cancelled) => {
                 if json {

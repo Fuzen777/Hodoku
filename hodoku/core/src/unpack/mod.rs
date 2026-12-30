@@ -48,6 +48,7 @@ pub enum UnpackPlace {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ConflictAction {
+    Merge,
     /// Recycle the existing file or entire folder, then move the new item into place (never merges).
     Replace,
     /// Leave the existing item untouched and skip the incoming one.
@@ -66,6 +67,7 @@ pub struct ConflictResolution {
 /// Details reported to the caller when an extracted item collides with an existing path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Conflict {
+    pub differing_files: usize,
     pub existing_path: PathBuf,
     pub name: String,
     pub incoming_is_dir: bool,
@@ -501,14 +503,13 @@ fn attempt(
         }
     };
 
-    let mut remembered_action = None;
     let (placed, files, skipped) = files::put_beside(
         work,
         target,
         &set.stem,
         request.place,
         on_conflict,
-        &mut remembered_action,
+        request.cancel,
     )?;
 
     Ok(Unpacked {
@@ -698,14 +699,13 @@ fn attempt_selected(
         work.to_path_buf()
     };
 
-    let mut remembered_action = None;
     let (placed, files, skipped) = files::put_beside(
         &source_dir,
         target,
         &set.stem,
         UnpackPlace::InPlace,
         on_conflict,
-        &mut remembered_action,
+        request.cancel,
     )?;
 
     Ok(Unpacked {
@@ -1217,7 +1217,7 @@ pub fn extract_7z_entries_to(
 /// Moves the archive and all of its split parts to the Recycle Bin if and only if nothing was
 /// skipped during extraction. Returns `Ok(true)` if recycled, `Ok(false)` if kept due to skips.
 pub fn recycle_archive_if_complete(set: &ArchiveSet, unpacked: &Unpacked) -> Result<bool, String> {
-    if !unpacked.skipped.is_empty() {
+    if !unpacked.skipped.is_empty() || !unpacked.left_out.is_empty() {
         return Ok(false);
     }
     let parts: Vec<&Path> = set.parts().collect();

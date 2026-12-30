@@ -94,36 +94,31 @@ pub(crate) fn safe_part(part: &str) -> String {
 
 /// `path`, or the first available `"Name (2).ext"`, `"Name (3).ext"`…
 pub fn free_name(path: &Path) -> PathBuf {
-    if !path.exists() {
-        return path.to_owned();
-    }
-    let stem = path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let extension = path
-        .extension()
-        .map(|ext| format!(".{}", ext.to_string_lossy()))
-        .unwrap_or_default();
-    (2..)
-        .map(|number| path.with_file_name(format!("{stem} ({number}){extension}")))
-        .find(|candidate| !candidate.exists())
-        .unwrap_or_else(|| path.to_owned())
+    available_name(path, false, |_| true)
 }
 
-/// `path`, or the first available `"Name (2)"`, `"Name (3)"`… (folders keep no extension).
 pub fn free_folder_name(path: &Path) -> PathBuf {
-    if !path.exists() {
+    available_name(path, true, |_| true)
+}
+
+fn available_name(path: &Path, folder: bool, allowed: impl Fn(&Path) -> bool) -> PathBuf {
+    if !path.exists() && allowed(path) {
         return path.to_owned();
     }
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
+    let stem = if folder {
+        path.file_name()
+    } else {
+        path.file_stem()
+    }
+    .unwrap_or_default()
+    .to_string_lossy();
+    let ext = if folder { None } else { path.extension() }
+        .map(|v| format!(".{}", v.to_string_lossy()))
         .unwrap_or_default();
     (2..)
-        .map(|number| path.with_file_name(format!("{name} ({number})")))
-        .find(|candidate| !candidate.exists())
-        .unwrap_or_else(|| path.to_owned())
+        .map(|number| path.with_file_name(format!("{stem} ({number}){ext}")))
+        .find(|candidate| !candidate.exists() && allowed(candidate))
+        .expect("available filename")
 }
 
 /// Progress- and cancellation-aware writer targeting a temporary work folder.
@@ -350,6 +345,61 @@ pub(super) fn strip_clutter_in_dir(dir: &Path) {
     }
 }
 
+fn relative_name(folder: &Path, target: &Path) -> String {
+    target
+        .strip_prefix(folder)
+        .unwrap_or(target)
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn checked_metadata(path: &Path) -> Result<Option<fs::Metadata>, Failure> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(info) => info,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(Failure::write(path, &e)),
+    };
+    #[cfg(windows)]
+    let link = {
+        use std::os::windows::fs::MetadataExt;
+        metadata.file_attributes() & 0x400 != 0
+    };
+    #[cfg(not(windows))]
+    let link = metadata.is_symlink();
+    if link {
+        return Err(Failure::Unsupported(format!(
+            "cannot merge through a link: {}",
+            path.display()
+        )));
+    }
+    Ok(Some(metadata))
+}
+
+fn same_contents(source: &Path, target: &Path, cancel: &CancelToken) -> Result<bool, Failure> {
+    let mut left = File::open(source).map_err(|e| Failure::read(&e))?;
+    let mut right = File::open(target).map_err(|e| Failure::write(target, &e))?;
+    let mut a = vec![0; BUFFER_SIZE];
+    let mut b = vec![0; BUFFER_SIZE];
+    loop {
+        if cancel.is_cancelled() {
+            return Err(Failure::Cancelled);
+        }
+        let n = left.read(&mut a).map_err(|e| Failure::read(&e))?;
+        if n == 0 {
+            return Ok(right
+                .read(&mut b[..1])
+                .map_err(|e| Failure::write(target, &e))?
+                == 0);
+        }
+        right
+            .read_exact(&mut b[..n])
+            .map_err(|e| Failure::write(target, &e))?;
+        if a[..n] != b[..n] {
+            return Ok(false);
+        }
+    }
+}
+
 struct PlannedMove {
     source: PathBuf,
     target: PathBuf,
@@ -366,7 +416,7 @@ pub(super) fn put_beside(
     stem: &str,
     place: UnpackPlace,
     on_conflict: &mut dyn FnMut(&Conflict) -> Option<ConflictResolution>,
-    remembered_action: &mut Option<ConflictAction>,
+    cancel: &CancelToken,
 ) -> Result<(PathBuf, Vec<PathBuf>, Vec<String>), Failure> {
     let placement_lock = destination_lock(folder);
     let _placement_guard = placement_lock
@@ -428,71 +478,131 @@ pub(super) fn put_beside(
             .collect()
     };
 
-    // Pre-flight conflict resolution pass (folder remains untouched if user cancels).
-    let mut planned: Vec<PlannedMove> = Vec::with_capacity(candidates.len());
-    let mut skipped: Vec<String> = Vec::new();
-    for (source, target) in candidates {
-        if !target.exists() {
+    // Plan the entire tree before recycling or moving anything.
+    let mut planned = Vec::new();
+    let mut skipped = Vec::new();
+    let mut differing = Vec::new();
+    let mut pending: std::collections::VecDeque<_> = candidates
+        .into_iter()
+        .map(|(source, target)| (source, target, false))
+        .collect();
+    let mut merge_all = false;
+    let mut remembered = None;
+    let mut merge_root = None;
+    let mut renamed = Vec::new();
+    while let Some((source, target, inside_merge)) = pending.pop_front() {
+        if cancel.is_cancelled() {
+            return Err(Failure::Cancelled);
+        }
+        let Some(existing) = checked_metadata(&target)? else {
             planned.push(PlannedMove {
                 source,
                 target,
                 recycle_target_first: false,
             });
             continue;
-        }
-        let action = match *remembered_action {
-            Some(action) => action,
-            None => {
-                let display_name = target
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| stem.to_owned());
-                let conflict = Conflict {
-                    existing_path: target.clone(),
-                    name: display_name,
-                    incoming_is_dir: source.is_dir(),
-                    existing_is_dir: target.is_dir(),
-                };
-                let Some(resolution) = on_conflict(&conflict) else {
-                    return Err(Failure::Cancelled);
-                };
-                if resolution.apply_to_all {
-                    *remembered_action = Some(resolution.action);
-                }
-                resolution.action
-            }
         };
-
+        let incoming = checked_metadata(&source)?
+            .ok_or_else(|| Failure::Damaged("missing work item".into()))?;
+        let folders = incoming.is_dir() && existing.is_dir();
+        let files = incoming.is_file() && existing.is_file();
+        let action = if (inside_merge && (folders || files)) || (merge_all && folders) {
+            ConflictAction::Merge
+        } else if let Some(action) = remembered {
+            action
+        } else {
+            let conflict = Conflict {
+                existing_path: target.clone(),
+                name: target
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+                incoming_is_dir: incoming.is_dir(),
+                existing_is_dir: existing.is_dir(),
+                differing_files: 0,
+            };
+            let answer = on_conflict(&conflict).ok_or(Failure::Cancelled)?;
+            if answer.apply_to_all {
+                if answer.action == ConflictAction::Merge {
+                    merge_all = true;
+                } else {
+                    remembered = Some(answer.action);
+                }
+            }
+            answer.action
+        };
         match action {
-            ConflictAction::Replace => {
-                planned.push(PlannedMove {
+            ConflictAction::Merge if folders => {
+                if !inside_merge {
+                    merge_root.get_or_insert_with(|| target.clone());
+                }
+                for entry in fs::read_dir(&source).map_err(|e| Failure::read(&e))? {
+                    let child = entry.map_err(|e| Failure::read(&e))?;
+                    pending.push_back((child.path(), target.join(child.file_name()), true));
+                }
+            }
+            ConflictAction::Merge if files => {
+                if incoming.len() != existing.len() || !same_contents(&source, &target, cancel)? {
+                    differing.push((source, target));
+                }
+            }
+            ConflictAction::Merge => {
+                return Err(Failure::Unsupported(
+                    "cannot merge a file with a folder".into(),
+                ));
+            }
+            ConflictAction::Replace => planned.push(PlannedMove {
+                source,
+                target,
+                recycle_target_first: true,
+            }),
+            ConflictAction::Skip => skipped.push(relative_name(folder, &target)),
+            ConflictAction::KeepBoth => renamed.push((source, target)),
+        }
+    }
+    if let Some((_, first)) = differing.first() {
+        let conflict = Conflict {
+            existing_path: first.clone(),
+            name: relative_name(folder, first),
+            incoming_is_dir: false,
+            existing_is_dir: false,
+            differing_files: differing.len(),
+        };
+        let answer = on_conflict(&conflict).ok_or(Failure::Cancelled)?;
+        for (source, target) in differing {
+            match answer.action {
+                ConflictAction::Replace => planned.push(PlannedMove {
                     source,
                     target,
                     recycle_target_first: true,
-                });
-            }
-            ConflictAction::Skip => {
-                let name = target
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| stem.to_owned());
-                skipped.push(name);
-            }
-            ConflictAction::KeepBoth => {
-                let renamed_target = if source.is_dir() {
-                    free_folder_name(&target)
-                } else {
-                    free_name(&target)
-                };
-                planned.push(PlannedMove {
-                    source,
-                    target: renamed_target,
-                    recycle_target_first: false,
-                });
+                }),
+                ConflictAction::Skip => skipped.push(relative_name(folder, &target)),
+                ConflictAction::KeepBoth => renamed.push((source, target)),
+                ConflictAction::Merge => return Err(Failure::Cancelled),
             }
         }
     }
-
+    if !renamed.is_empty() {
+        let mut reserved: std::collections::HashSet<_> = planned
+            .iter()
+            .map(|item| item.target.to_string_lossy().to_lowercase())
+            .collect();
+        for (source, target) in renamed {
+            let target = available_name(&target, source.is_dir(), |path| {
+                !reserved.contains(&path.to_string_lossy().to_lowercase())
+            });
+            reserved.insert(target.to_string_lossy().to_lowercase());
+            planned.push(PlannedMove {
+                source,
+                target,
+                recycle_target_first: false,
+            });
+        }
+    }
+    if cancel.is_cancelled() {
+        return Err(Failure::Cancelled);
+    }
     // Execution pass.
     let mut moved: Vec<(PathBuf, PathBuf)> = Vec::with_capacity(planned.len());
     for item in planned {
@@ -515,7 +625,7 @@ pub(super) fn put_beside(
     if let Some(inner) = inner {
         let _ = fs::remove_dir(inner);
     }
-    if !in_a_folder || moved.is_empty() {
+    if !in_a_folder || moved.is_empty() || merge_root.is_some() {
         let _ = fs::remove_dir_all(unpacked);
     }
 
@@ -524,6 +634,7 @@ pub(super) fn put_beside(
         .flat_map(|(_, target)| files_under(target))
         .collect();
     let placed = match moved.as_slice() {
+        _ if merge_root.is_some() => merge_root.unwrap_or_else(|| folder.to_owned()),
         [(_, only)] => only.clone(),
         _ => folder.to_path_buf(),
     };

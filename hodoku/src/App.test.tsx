@@ -112,7 +112,10 @@ describe("JobRow prompts", () => {
       />,
     );
 
+    expect(screen.queryByRole("button", { name: "Skip" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: /Apply to All/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Merge" }));
+    expect(onResolveConflict).toHaveBeenCalledWith(1, "merge", true);
     fireEvent.click(screen.getByRole("button", { name: "Keep Both" }));
     expect(onResolveConflict).toHaveBeenCalledWith(1, "keepBoth", true);
   });
