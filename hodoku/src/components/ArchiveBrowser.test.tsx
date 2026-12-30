@@ -116,6 +116,19 @@ describe("ArchiveBrowser", () => {
     expect(within(list).getByText("docs")).toBeInTheDocument();
     expect(within(list).getByText("cover.png")).toBeInTheDocument();
 
+    const pane = list.parentElement!;
+    Object.defineProperties(pane, { clientWidth: { value: 300 }, clientHeight: { value: 250 } });
+    vi.spyOn(pane, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 300, 250));
+    const rows = within(list).getAllByRole("listitem");
+    rows.forEach((row, i) => vi.spyOn(row, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, i * 40, 300, 40)));
+    fireEvent.mouseDown(pane, { clientX: 100, clientY: 130 });
+    fireEvent.mouseMove(window, { clientX: 20, clientY: 50 });
+    expect(screen.getByLabelText("Select cover.png")).toBeChecked();
+    expect(screen.getByLabelText("Select docs")).not.toBeChecked();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.getByLabelText("Select cover.png")).not.toBeChecked();
+
     // Double-click virtual folder `docs` to descend.
     const pathBar = screen.getByRole("navigation", { name: "Browse Path" });
     Object.defineProperties(pathBar, { scrollWidth: { value: 500 }, clientWidth: { value: 200 } });

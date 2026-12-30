@@ -70,6 +70,7 @@ import { SegmentedControl } from "./SegmentedControl";
 import { BrowseDetailsPane, type DetailsItem } from "./browse/BrowseDetailsPane";
 import { EntryIcon } from "./browse/BrowseIcons";
 import { BrowseSidebar } from "./browse/BrowseSidebar";
+import { useMarquee } from "./browse/useMarquee";
 
 export interface BrowseTarget {
   path: string;
@@ -314,6 +315,7 @@ export function ArchiveBrowser({
   const [currentDir, setCurrentDir] = useState("");
   const [filterQuery, setFilterQuery] = useState("");
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(() => new Set());
+  const marquee = useMarquee(selectedPaths, setSelectedPaths);
   const [lastClickedKey, setLastClickedKey] = useState<string | null>(null);
   const [openingIndex, setOpeningIndex] = useState<number | null>(null);
 
@@ -1224,7 +1226,7 @@ export function ArchiveBrowser({
     return (
       <li
         key={row.key}
-        data-browse-item=""
+        data-browse-item={row.key}
         onClick={(event) => handleRowClick(row, event)}
         onDoubleClick={() => handleRowDoubleClick(row)}
         onContextMenu={(event) => handleRowContextMenu(row, event)}
@@ -1337,7 +1339,7 @@ export function ArchiveBrowser({
     return (
       <div
         key={row.key}
-        data-browse-item=""
+        data-browse-item={row.key}
         onClick={(event) => handleRowClick(row, event)}
         onDoubleClick={() => handleRowDoubleClick(row)}
         onContextMenu={(event) => handleRowContextMenu(row, event)}
@@ -1793,7 +1795,9 @@ export function ArchiveBrowser({
 
         {/* Scrollable file area */}
         <div
-          className="flex-1 min-h-0 overflow-y-auto"
+          className="relative flex-1 min-h-0 overflow-y-auto select-none"
+          onMouseDown={marquee.onMouseDown}
+          onClickCapture={marquee.onClickCapture}
           onDoubleClick={(event) => {
             if (canGoUp && !(event.target as Element).closest("[data-browse-item], h2, button, input")) {
               handleUp();
@@ -1803,6 +1807,9 @@ export function ArchiveBrowser({
             if (selectedPaths.size > 0) setSelectedPaths(new Set());
           }}
         >
+          {marquee.box && (
+            <div aria-hidden className="absolute z-10 pointer-events-none border border-accent bg-accent-fill/20" style={marquee.box} />
+          )}
           {unifiedRows.length === 0 ? (
             <div className="px-4 py-12 text-center text-xs text-fg-muted">
               {filterQuery.trim()
