@@ -117,6 +117,9 @@ export const api = {
     if (!isTauri()) return [];
     return invoke<number[]>("extract_staged", { place, deleteAfter, targetFolder });
   },
+  async testArchives(paths: string[]): Promise<number[]> {
+    return isTauri() ? invoke<number[]>("test_archives", { paths }) : [];
+  },
   async enqueueArchives(
     paths: string[],
     place: UnpackPlace,

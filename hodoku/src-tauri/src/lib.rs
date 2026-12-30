@@ -841,6 +841,11 @@ fn extract_staged(
 }
 
 #[tauri::command]
+fn test_archives(state: State<'_, Arc<AppState>>, paths: Vec<PathBuf>) -> Vec<u64> {
+    state.queue.enqueue_tests(&paths)
+}
+
+#[tauri::command]
 fn enqueue_archives(
     state: State<'_, Arc<AppState>>,
     paths: Vec<String>,
@@ -1757,6 +1762,7 @@ pub fn run() {
             clear_staged,
             extract_staged,
             enqueue_archives,
+            test_archives,
             pause_job,
             resume_job,
             pause_all,

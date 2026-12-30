@@ -68,6 +68,7 @@ export const strings = {
     extractAllDisabledMissingPart: (part: string) =>
       `Unavailable while ${part} is missing.`,
     extractAll: "Extract All",
+    testArchive: "Test Archive",
     extractSelectedHere: "Extract Selected Here",
     extractSelectedTo: "Extract Selected…",
     clearSelection: "Clear",

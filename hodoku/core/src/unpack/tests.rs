@@ -64,6 +64,44 @@ fn placement_preserves_single_matching_folder_without_double_wrapping() {
     }
 }
 
+#[test]
+fn integrity_checks_passwords_and_missing_parts_without_output() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("locked.zip");
+    make_zip(&path, &[("secret.txt", b"sample")], Some("correct"));
+    let set = ArchiveSet::from_path(&path).unwrap();
+    let verify = |set: &ArchiveSet, passwords: &[String]| {
+        test_archive(
+            set,
+            passwords,
+            None,
+            &CancelToken::new(),
+            &PauseToken::new(),
+            &mut |_| {},
+        )
+    };
+    assert!(matches!(
+        verify(&set, &[]),
+        Err(UnpackError::Problem(UnpackProblem::NeedsPassword))
+    ));
+    assert!(matches!(
+        verify(&set, &["wrong".into()]),
+        Err(UnpackError::Problem(UnpackProblem::WrongPassword { .. }))
+    ));
+    assert_eq!(verify(&set, &["correct".into()]).unwrap().file_count, 1);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    fs::write(&path, b"broken zip").unwrap();
+    assert!(matches!(
+        verify(&set, &[]),
+        Err(UnpackError::Problem(UnpackProblem::Damaged { .. }))
+    ));
+    let split = touch(dir.path(), &["Game.7z.001", "Game.7z.003"]);
+    assert!(matches!(
+        verify(&the_set(&split), &[]),
+        Err(UnpackError::Problem(UnpackProblem::MissingPart { .. }))
+    ));
+}
+
 fn noise(length: usize) -> Vec<u8> {
     let mut state = 0x2545_F491_u32;
     (0..length)

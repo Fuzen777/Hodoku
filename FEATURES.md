@@ -32,6 +32,8 @@ When the destination itself is named `Game`, Smart places multiple items directl
 
 ## Extraction Window (v1)
 
+- **Test Archive** verifies entries without writing them to disk. Run it beside Extract All, from the Browse context menu or a staged row. Queue tests support pause, cancel and passwords. Select the failure text to copy it. The command line accepts `hodoku test <archives...>` with optional `--password` and `--no-saved-passwords`, returning 6 for corruption.
+
 - Frameless Tauri 2 + React 19 window with shared `@fuzen/ui` title bar, Snap Layouts, theme switcher (Auto/Light/Dark), and Windows backdrop switcher (Solid, Mica, Mica Alt, Acrylic).
 - Single-instance handoff: archives opened or dropped join the same running instance.
 - Double-clicking or dropping archives stages them with `Smart` / `Folder` / `Here`, output folder picker, and `Delete Archive After Extracting` (moves to Recycle Bin only when nothing was skipped).

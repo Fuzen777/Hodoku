@@ -323,6 +323,58 @@ pub fn unpack(
     Err(UnpackError::Problem(err))
 }
 
+/// Verify an archive without creating work files or placing any output.
+pub fn test_archive(
+    set: &ArchiveSet,
+    passwords: &[String],
+    seven_zip_path: Option<&Path>,
+    cancel: &CancelToken,
+    pause: &PauseToken,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<Unpacked, UnpackError> {
+    match set.completeness() {
+        Completeness::Complete => {}
+        Completeness::Missing(part) => {
+            return Err(UnpackError::Problem(UnpackProblem::MissingPart { part }));
+        }
+        Completeness::Unsupported(detail) => {
+            return Err(UnpackError::Problem(UnpackProblem::Unsupported { detail }));
+        }
+    }
+    let first = set
+        .first()
+        .ok_or_else(|| UnpackError::Problem(UnpackProblem::MissingPart { part: set.name() }))?;
+    for (index, password) in std::iter::once(None)
+        .chain(passwords.iter().map(|pw| Some(pw.as_str())))
+        .enumerate()
+    {
+        match sevenz_cli::test_archive(first, password, seven_zip_path, cancel, pause, progress) {
+            Ok(listing) => {
+                return Ok(Unpacked {
+                    placed: PathBuf::new(),
+                    files: Vec::new(),
+                    bytes: listing.bytes,
+                    file_count: listing.files,
+                    left_out: Vec::new(),
+                    skipped: Vec::new(),
+                    password: password.map(|_| index),
+                    used_password: password.map(str::to_owned),
+                });
+            }
+            Err(Failure::NeedsPassword | Failure::WrongPassword) => continue,
+            Err(Failure::Cancelled) => return Err(UnpackError::Cancelled),
+            Err(error) => return Err(UnpackError::Problem(problem(error))),
+        }
+    }
+    Err(UnpackError::Problem(if passwords.is_empty() {
+        UnpackProblem::NeedsPassword
+    } else {
+        UnpackProblem::WrongPassword {
+            tried: passwords.len() as u32,
+        }
+    }))
+}
+
 fn attempt(
     request: &Request,
     password: Option<&str>,

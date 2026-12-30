@@ -71,7 +71,7 @@ export function JobRow({
       return (
         <span className="inline-flex items-center gap-1 text-xs font-medium text-success">
           <CheckCircle2 className="size-3.5" />
-          {status.deleted ? strings.queue.doneDeleted : strings.queue.done}
+          {job.testOnly ? "Passed" : status.deleted ? strings.queue.doneDeleted : strings.queue.done}
         </span>
       );
     }
@@ -110,7 +110,7 @@ export function JobRow({
     if (status.kind === "queued") {
       return <span className="text-xs text-fg-muted">{strings.queue.queued}</span>;
     }
-    return <span className="text-xs text-fg-secondary">{strings.queue.extracting}</span>;
+    return <span className="text-xs text-fg-secondary">{job.testOnly ? "Testing…" : strings.queue.extracting}</span>;
   };
 
   const borderClass =
@@ -128,7 +128,7 @@ export function JobRow({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               <span className="truncate text-sm font-medium text-fg" data-tooltip={job.archivePath}>
-                {job.name}
+                {job.testOnly ? "Test · " : ""}{job.name}
               </span>
               <span className="shrink-0 rounded-[4px] bg-control px-1.5 py-0.5 text-[10px] font-medium text-fg-secondary">
                 {job.format}
@@ -212,7 +212,7 @@ export function JobRow({
               <Trash2 className="size-3.5" />
             </button>
           )}
-          {status.kind === "done" && (
+          {status.kind === "done" && !job.testOnly && (
             <button
               type="button"
               aria-label={strings.queue.openFolder}
@@ -254,7 +254,7 @@ export function JobRow({
 
       {status.kind === "failed" && (
         <div className="rounded-[8px] border border-danger-border bg-danger-fill px-3 py-2 text-xs text-fg select-text">
-          <p>{status.message}</p>
+          <p className="whitespace-pre-wrap break-words">{status.message}</p>
         </div>
       )}
 

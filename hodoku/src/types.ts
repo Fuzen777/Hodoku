@@ -143,6 +143,7 @@ export type JobStatus =
   | { kind: "cancelled" };
 
 export interface JobSnapshot {
+  testOnly?: boolean;
   id: number;
   name: string;
   archivePath: string;

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Archive, FolderOpen, FolderSearch, RotateCcw, Trash2, X } from "lucide-react";
+import { Archive, FolderOpen, FolderSearch, RotateCcw, ShieldCheck, Trash2, X } from "lucide-react";
 import { formatBytes } from "../format";
 import { strings } from "../strings";
 import type { StagedArchive, UnpackPlace } from "../types";
@@ -7,6 +7,7 @@ import { Button } from "./Button";
 import { SegmentedControl } from "./SegmentedControl";
 
 export interface StagedPanelProps {
+  onTestArchives?: (paths: string[]) => void;
   staged: StagedArchive[];
   defaultPlace: UnpackPlace;
   defaultDelete: boolean;
@@ -29,6 +30,7 @@ export function StagedPanel({
   defaultDelete,
   onPickFolder,
   onBrowseArchive,
+  onTestArchives,
   onRemoveStaged,
   onClearStaged,
   onExtract,
@@ -87,6 +89,13 @@ export function StagedPanel({
               </div>
             </div>
             <div className="flex items-center gap-0.5 shrink-0">
+              {onTestArchives && (
+                <button type="button" aria-label={strings.browse.testArchive} data-tooltip={strings.browse.testArchive}
+                  className="inline-flex size-7 items-center justify-center rounded-[6px] text-fg-muted hover:text-fg hover:bg-control-hover cursor-pointer"
+                  onClick={() => onTestArchives([item.archivePath])}>
+                  <ShieldCheck className="size-3.5" />
+                </button>
+              )}
               {onBrowseArchive && (
                 <button
                   type="button"

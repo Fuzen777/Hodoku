@@ -62,6 +62,15 @@ enum Commands {
         #[arg(short, long)]
         quiet: bool,
     },
+    /// Verify all entries without extracting files.
+    Test {
+        #[arg(required = true)]
+        archives: Vec<PathBuf>,
+        #[arg(short, long = "password")]
+        passwords: Vec<String>,
+        #[arg(long)]
+        no_saved_passwords: bool,
+    },
     /// List entries inside an archive without extracting it.
     List {
         archive: PathBuf,
@@ -621,6 +630,38 @@ fn main() -> ExitCode {
             },
             &cancel,
         ),
+        Commands::Test {
+            archives,
+            passwords,
+            no_saved_passwords,
+        } => {
+            let (passwords, _) = load_passwords(&passwords, no_saved_passwords);
+            let mut code = 0;
+            for path in &archives {
+                if !hodoku_core::unpack::is_supported_archive_path(path) {
+                    eprintln!("Unsupported archive: {}", path.display());
+                    code = 8;
+                }
+            }
+            for set in sets_among(&archives) {
+                match hodoku_core::unpack::test_archive(
+                    &set,
+                    &passwords,
+                    None,
+                    &cancel,
+                    &PauseToken::new(),
+                    &mut |_| {},
+                ) {
+                    Ok(_) => println!("Passed: {}", set.name()),
+                    Err(UnpackError::Cancelled) => return ExitCode::from(130),
+                    Err(UnpackError::Problem(problem)) => {
+                        eprintln!("{}: {problem}", set.name());
+                        code = code.max(problem_exit_code(&problem).0);
+                    }
+                }
+            }
+            ExitCode::from(code)
+        }
         Commands::List {
             archive,
             passwords,

@@ -304,6 +304,37 @@ fn run_streaming_extract(
     Ok(())
 }
 
+/// Read and verify every entry, including files normally excluded from extraction.
+pub(super) fn test_archive(
+    archive: &Path,
+    password: Option<&str>,
+    seven_zip_path: Option<&Path>,
+    cancel: &CancelToken,
+    pause: &PauseToken,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<Listing, Failure> {
+    let listing = list(archive, password, seven_zip_path, cancel)?;
+    let command = ProgramCommand::new(resolve_exe(seven_zip_path)?)
+        .args([
+            "t",
+            "-bb1",
+            "-bsp1",
+            "-sccUTF-8",
+            &format!("-p{}", password.unwrap_or("")),
+            "--",
+        ])
+        .arg(archive);
+    run_streaming_extract(
+        &command,
+        password.is_some(),
+        listing,
+        cancel,
+        pause,
+        progress,
+    )?;
+    Ok(listing)
+}
+
 /// Tests a single archive entry against `password` without writing files to disk.
 pub(super) fn test_entry(
     archive: &Path,

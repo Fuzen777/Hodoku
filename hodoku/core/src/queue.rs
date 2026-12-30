@@ -107,6 +107,8 @@ impl JobStatus {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct JobSnapshot {
+    #[serde(default)]
+    pub test_only: bool,
     pub id: JobId,
     pub name: String,
     pub archive_path: String,
@@ -241,6 +243,7 @@ pub struct SelectionSpec {
 }
 
 struct RunJobArgs {
+    test_only: bool,
     job_id: JobId,
     set: ArchiveSet,
     place: UnpackPlace,
@@ -614,7 +617,7 @@ impl ExtractionQueue {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             inner.staged.drain(..).map(|(set, _)| set).collect()
         };
-        self.enqueue_sets(staged_sets, place, delete_after, target_folder)
+        self.enqueue_sets(staged_sets, place, delete_after, target_folder, false)
     }
 
     pub fn enqueue_paths(
@@ -634,11 +637,15 @@ impl ExtractionQueue {
             }
         }
         let sets = sets_among(&valid_paths);
-        let job_ids = self.enqueue_sets(sets, place, delete_after, target_folder);
+        let job_ids = self.enqueue_sets(sets, place, delete_after, target_folder, false);
         EnqueueResult {
             job_ids,
             unsupported,
         }
+    }
+
+    pub fn enqueue_tests(self: &Arc<Self>, paths: &[PathBuf]) -> Vec<JobId> {
+        self.enqueue_sets(sets_among(paths), UnpackPlace::Smart, false, None, true)
     }
 
     fn enqueue_sets(
@@ -647,6 +654,7 @@ impl ExtractionQueue {
         place: UnpackPlace,
         delete_after: bool,
         target_folder: Option<PathBuf>,
+        test_only: bool,
     ) -> Vec<JobId> {
         let mut job_ids = Vec::new();
         let mut preflight_targets: Vec<(JobId, ArchiveSet, CancelToken)> = Vec::new();
@@ -672,6 +680,7 @@ impl ExtractionQueue {
                     .map(|p| normalize_path_key(&p.display().to_string()));
                 if let Some(existing) = inner.jobs.iter().find(|job| {
                     job.selection.is_none()
+                        && job.snapshot.test_only == test_only
                         && normalize_path_key(&job.snapshot.archive_path) == norm_archive
                         && job.place == place
                         && job.delete_after == delete_after
@@ -691,6 +700,7 @@ impl ExtractionQueue {
                 let drive = room::drive_name(dest);
                 let cancel = CancelToken::new();
                 let snapshot = JobSnapshot {
+                    test_only,
                     id,
                     name: set.name(),
                     archive_path: first_path.display().to_string(),
@@ -1164,6 +1174,7 @@ impl ExtractionQueue {
             });
             let drive = room::drive_name(&target_folder);
             let snapshot = JobSnapshot {
+                test_only: false,
                 id,
                 name: set.name(),
                 archive_path: first_path.display().to_string(),
@@ -1593,6 +1604,7 @@ impl ExtractionQueue {
                     job.snapshot.status = JobStatus::Extracting;
                     let pending_pw = job.pending_password.take();
                     let args = RunJobArgs {
+                        test_only: job.snapshot.test_only,
                         job_id,
                         set: job.set.clone(),
                         place: job.place,
@@ -1619,6 +1631,7 @@ impl ExtractionQueue {
 
     fn run_job(&self, args: RunJobArgs) {
         let RunJobArgs {
+            test_only,
             job_id,
             set,
             place,
@@ -1754,7 +1767,16 @@ impl ExtractionQueue {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
 
-        let outcome = if let Some(sel) = &selection {
+        let outcome = if test_only {
+            unpack::test_archive(
+                set,
+                &candidates,
+                self.seven_zip_path.as_deref(),
+                cancel,
+                pause,
+                &mut on_progress,
+            )
+        } else if let Some(sel) = &selection {
             let selective = SelectiveRequest {
                 set,
                 passwords: &candidates,
@@ -1815,7 +1837,7 @@ impl ExtractionQueue {
                                 let _ = self.passwords.record_used(used_pw);
                             }
                         }
-                        let deleted = if delete_after {
+                        let deleted = if delete_after && !test_only {
                             recycle_archive_if_complete(set, &unpacked).unwrap_or(false)
                         } else {
                             false
@@ -1828,7 +1850,11 @@ impl ExtractionQueue {
                         };
                         job.snapshot.status = JobStatus::Done {
                             placed: unpacked.placed.display().to_string(),
-                            files: unpacked.files.len(),
+                            files: if test_only {
+                                unpacked.file_count as usize
+                            } else {
+                                unpacked.files.len()
+                            },
                             bytes: unpacked.bytes,
                             skipped: unpacked.skipped,
                             deleted,

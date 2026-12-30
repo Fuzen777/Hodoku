@@ -518,6 +518,11 @@ function HodokuApp() {
     return succeeded;
   };
 
+  const testArchives = (paths: string[]) => {
+    void api.testArchives(paths).then(() => setView("extract")).catch((error) =>
+      toast.show({ tone: "error", title: String(error) }));
+  };
+
   const handleAddArchives = async () => {
     const chosen = await api.pickArchives();
     if (chosen.length === 0) return;
@@ -708,6 +713,7 @@ function HodokuApp() {
           }
         >
           <ArchiveBrowser
+            onTestArchives={testArchives}
             target={browseTarget}
             defaultPlace={settings.defaultPlace}
             defaultDelete={settings.defaultDelete}
@@ -815,6 +821,7 @@ function HodokuApp() {
               <>
                 {queue.staged.length > 0 && (
                   <StagedPanel
+                    onTestArchives={testArchives}
                     key={`${settings.defaultPlace}-${settings.defaultDelete}`}
                     staged={queue.staged}
                     defaultPlace={settings.defaultPlace}

@@ -109,6 +109,7 @@ mod tests {
 
     fn job(id: u64, status: JobStatus, bytes_done: u64, bytes_total: u64) -> JobSnapshot {
         JobSnapshot {
+            test_only: false,
             id,
             name: format!("Archive{id}.zip"),
             archive_path: format!(r"D:\Archive{id}.zip"),

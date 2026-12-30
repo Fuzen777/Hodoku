@@ -123,6 +123,7 @@ mod tests {
 
     fn job(id: u64, status: JobStatus) -> JobSnapshot {
         JobSnapshot {
+            test_only: false,
             id,
             name: format!("Archive{id}.zip"),
             archive_path: format!(r"D:\Archive{id}.zip"),

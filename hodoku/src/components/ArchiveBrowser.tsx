@@ -36,6 +36,7 @@ import {
   PanelRight,
   RotateCcw,
   Search,
+  ShieldCheck,
   Trash2,
   X,
 } from "lucide-react";
@@ -85,6 +86,7 @@ function isViewTemp(path: string) {
 }
 
 export interface ArchiveBrowserProps {
+  onTestArchives?: (paths: string[]) => void;
   target: BrowseTarget | null;
   defaultPlace: UnpackPlace;
   defaultDelete: boolean;
@@ -286,6 +288,7 @@ export function ArchiveBrowser({
   onListPlaces = NOOP_PLACES,
   onListDirectory = NOOP_DIR,
   onExtractFolderArchives,
+  onTestArchives,
   onRevealInExplorer,
 }: ArchiveBrowserProps) {
   const { openContextMenu } = useContextMenu();
@@ -972,6 +975,10 @@ export function ArchiveBrowser({
           icon: <FolderSearch className="size-3.5" />,
           onSelect: () => void loadArchive(row.path),
         });
+        if (onTestArchives && targetPaths.length) {
+          items.push({ id: "test", label: strings.browse.testArchive,
+            onSelect: () => onTestArchives(targetPaths) });
+        }
         if (onExtractFolderArchives && targetPaths.length > 0) {
           items.push({ type: "separator" });
           items.push({
@@ -1010,6 +1017,8 @@ export function ArchiveBrowser({
         });
       }
     } else if (mode === "archive" && archive) {
+      if (onTestArchives) items.push({ id: "test", label: strings.browse.testArchive,
+        onSelect: () => onTestArchives([archive.archivePath]) });
       if (row.isDir) {
         items.push({
           id: "open-inner-folder",
@@ -2195,6 +2204,13 @@ export function ArchiveBrowser({
           <FolderOpen className="size-4" />
         </button>
 
+        {mode === "archive" && archive && onTestArchives && (
+          <button type="button" aria-label={strings.browse.testArchive} data-tooltip={strings.browse.testArchive}
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] hover:bg-control-hover cursor-pointer"
+            onClick={() => onTestArchives([archive.archivePath])}>
+            <ShieldCheck className="size-4" />
+          </button>
+        )}
         {mode === "archive" && archive && (
           <span
             className="inline-flex shrink-0"
