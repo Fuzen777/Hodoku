@@ -36,7 +36,7 @@ When the destination itself is named `Game`, Smart places multiple items directl
 
 - **Test Archive** verifies entries without writing them to disk. Run it beside Extract All, from the Browse context menu or a staged row. Queue tests support pause, cancel and passwords. Select the failure text to copy it. The command line accepts `hodoku test <archives...>` with optional `--password` and `--no-saved-passwords`, returning 6 for corruption.
 
-- Frameless Tauri 2 + React 19 window with shared `@fuzen/ui` title bar, Snap Layouts, theme switcher (Auto/Light/Dark), and Windows backdrop switcher (Solid, Mica, Mica Alt, Acrylic).
+- Frameless Tauri 2 + React 19 window with shared `@fuzen/ui` title bar, Snap Layouts, theme switcher (Auto/Light/Dark), and shared Windows backdrop picker (Off, Mica, Mica Alt, Acrylic). Dark and Light remember their effects and transparency strengths separately. Existing choices carry over to both themes at 80% strength. Floating panels remain solid.
 - Single-instance handoff: archives opened or dropped join the same running instance.
 - Double-clicking or dropping archives stages them with `Smart` / `Folder` / `Here`, output folder picker, and `Delete Archive After Extracting` (moves to Recycle Bin only when nothing was skipped).
 - Per-drive extraction queue with SSD vs HDD auto-detection (`IOCTL_STORAGE_QUERY_PROPERTY`, running 2 concurrent extractions on SSDs and 1 on spinning hard drives or unknown volumes, unbounded across different drives), configurable **Concurrent Extractions per Drive** (`Auto`, `1`–`4`) in Settings, adaptive intra-ZIP large-entry parallelism (enabled on SSDs, disabled on HDDs), and Shortest-Job-First (SJF) batch ordering so faster-to-finish archives start first.

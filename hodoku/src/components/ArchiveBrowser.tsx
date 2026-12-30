@@ -1912,7 +1912,7 @@ export function ArchiveBrowser({
         <dialog ref={(dialog) => {
           if (dialog && !dialog.open) dialog.showModal();
         }} aria-label="Quick Look" onCancel={() => setLargePreview(false)}
-          className="m-auto w-[86vw] max-w-5xl rounded-xl border border-line bg-surface p-4 text-fg backdrop:bg-black/50">
+          className="fui-floating m-auto w-[86vw] max-w-5xl rounded-xl border border-line bg-surface p-4 text-fg backdrop:bg-black/50">
           <div className="mb-3 flex items-center justify-between gap-3">
             <span className="truncate text-sm font-medium">{previewRow?.name}</span>
             <button type="button" aria-label="Close Preview" onClick={() => setLargePreview(false)}><X className="size-4" /></button>

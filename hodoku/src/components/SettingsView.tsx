@@ -1,3 +1,5 @@
+import { BackdropPicker } from "@fuzen/ui/tauri/react";
+import type { BackdropChoice } from "../theme";
 import { FolderOpen } from "lucide-react";
 import type { FileAssociationsStatus } from "@fuzen/ui/core";
 import {
@@ -16,7 +18,6 @@ import type {
   Settings,
   Theme,
   UnpackPlace,
-  WindowBackdrop,
 } from "../types";
 import { Button } from "./Button";
 import { NumberStepper } from "./NumberStepper";
@@ -24,6 +25,8 @@ import { PasswordPills } from "./PasswordPills";
 import { SegmentedControl } from "./SegmentedControl";
 
 export interface SettingsViewProps {
+  backdropChoice: BackdropChoice;
+  onBackdropChange: (choice: BackdropChoice) => void;
   appInfo: AppInfo;
   settings: Settings;
   contextMenuStatus: ContextMenuStatus;
@@ -99,6 +102,8 @@ function attentionHint(mode: AttentionMode): string {
 }
 
 export function SettingsView({
+  backdropChoice,
+  onBackdropChange,
   appInfo,
   settings,
   contextMenuStatus,
@@ -121,28 +126,6 @@ export function SettingsView({
   const update = (patch: Partial<Settings>) => {
     void onSaveSettings({ ...settings, ...patch });
   };
-
-  const backdropOptions = [
-    { value: "solid" as const, label: strings.settings.backdropSolid },
-    {
-      value: "mica" as const,
-      label: strings.settings.backdropMica,
-      disabled: !appInfo.backdropSupport.mica,
-      tooltip: appInfo.backdropSupport.mica ? undefined : strings.settings.backdropUnavailable,
-    },
-    {
-      value: "micaAlt" as const,
-      label: strings.settings.backdropMicaAlt,
-      disabled: !appInfo.backdropSupport.micaAlt,
-      tooltip: appInfo.backdropSupport.micaAlt ? undefined : strings.settings.backdropUnavailable,
-    },
-    {
-      value: "acrylic" as const,
-      label: strings.settings.backdropAcrylic,
-      disabled: !appInfo.backdropSupport.acrylic,
-      tooltip: appInfo.backdropSupport.acrylic ? undefined : strings.settings.backdropUnavailable,
-    },
-  ];
 
   return (
     <div className="flex flex-col gap-5 pb-6">
@@ -393,13 +376,11 @@ export function SettingsView({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="text-sm text-fg">{strings.settings.backdropLabel}</span>
-          <SegmentedControl<WindowBackdrop>
-            ariaLabel={strings.settings.backdropLabel}
-            options={backdropOptions}
-            value={settings.appearance.backdrop}
-            onChange={(backdrop) => update({ appearance: { ...settings.appearance, backdrop } })}
-          />
+          <div>
+            <span className="text-sm text-fg">{strings.settings.backdropLabel}</span>
+            <p className="text-xs text-fg-muted">Saved separately for Dark and Light.</p>
+          </div>
+          <BackdropPicker {...backdropChoice} support={appInfo.backdropSupport} onChange={onBackdropChange} />
         </div>
       </section>
 

@@ -31,7 +31,7 @@ import { StagedPanel } from "./components/StagedPanel";
 import { UpfrontPasswordCard } from "./components/UpfrontPasswordCard";
 import { EMPTY_FILE_ASSOCIATIONS_STATUS } from "./fileAssociations";
 import { strings } from "./strings";
-import { applyBackdrop, applyTheme } from "./theme";
+import { applyTheme, useWindowBackdrop } from "./theme";
 import {
   hasUnseenChangelog,
   loadHodokuChangelog,
@@ -111,6 +111,7 @@ function HodokuApp() {
   const [postUpdatePreviousVersion, setPostUpdatePreviousVersion] = useState<string | null>(null);
   const [updatedFromVersion, setUpdatedFromVersion] = useState<string | null>(null);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [backdropChoice, saveBackdrop] = useWindowBackdrop(settings.appearance, settingsLoaded);
   const checkedPostUpdateRef = useRef(false);
   const handledUpdatedFromRef = useRef<string | null>(null);
   const [dataMoveError, setDataMoveError] = useState<string | null>(null);
@@ -385,7 +386,6 @@ function HodokuApp() {
       setContextMenuStatus(menuStatus);
       setFileAssociationsStatus(assocStatus);
       applyTheme(loadedSettings.appearance.theme);
-      applyBackdrop(loadedSettings.appearance.backdrop);
       passwordsBaseRef.current = loadedPasswords.passwords;
       lastPersistedPasswordsRef.current = loadedPasswords.passwords;
       setPasswordsBase(loadedPasswords.passwords);
@@ -463,7 +463,6 @@ function HodokuApp() {
     const previous = settings;
     setSettings(next);
     applyTheme(next.appearance.theme);
-    applyBackdrop(next.appearance.backdrop);
     try {
       const saved = await api.saveSettings(next);
       setSettings(saved);
@@ -478,7 +477,6 @@ function HodokuApp() {
     } catch {
       setSettings(previous);
       applyTheme(previous.appearance.theme);
-      applyBackdrop(previous.appearance.backdrop);
       toast.show({ tone: "error", title: strings.settings.saveErrorToast });
     }
   };
@@ -741,6 +739,8 @@ function HodokuApp() {
           <div className="mx-auto max-w-3xl flex flex-col gap-4">
             {view === "settings" && appInfo ? (
               <SettingsView
+                backdropChoice={backdropChoice}
+                onBackdropChange={saveBackdrop}
                 appInfo={appInfo}
                 settings={settings}
                 contextMenuStatus={contextMenuStatus}
@@ -873,7 +873,7 @@ function HodokuApp() {
       </main>
 
       {dragging && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-0 top-[44px] z-40 flex items-center justify-center bg-scrim p-6">
+        <div className="fui-floating pointer-events-none fixed inset-x-0 bottom-0 top-[44px] z-40 flex items-center justify-center bg-scrim p-6">
           <div className="flex flex-col items-center gap-2 rounded-[16px] border-2 border-dashed border-accent bg-surface px-10 py-8 text-center shadow-xl">
             <Upload className="size-8 text-accent" />
             <p className="text-base font-semibold text-fg">{strings.drop.overlayTitle}</p>

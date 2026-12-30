@@ -4,7 +4,7 @@ import { JobRow } from "./components/JobRow";
 import { QueueSection } from "./components/QueueSection";
 import { SettingsView } from "./components/SettingsView";
 import { StagedPanel } from "./components/StagedPanel";
-import { applyBackdrop } from "./theme";
+import { loadBackdropChoices } from "./theme";
 import type { JobSnapshot } from "./types";
 
 function baseJob(overrides: Partial<JobSnapshot> = {}): JobSnapshot {
@@ -122,14 +122,21 @@ describe("JobRow prompts", () => {
 });
 
 describe("Backdrop options", () => {
-  it("applies solid backdrop attribute and offers Solid/Mica/Mica Alt/Acrylic", () => {
-    applyBackdrop("solid");
-    expect(document.documentElement.getAttribute("data-backdrop")).toBe("solid");
+  it("adopts the old effect once and respects independent theme preferences", () => {
+    const adopted = loadBackdropChoices("mica", null);
+    expect(adopted.dark).toEqual({ backdrop: "mica", strength: 80 });
+    expect(adopted.light).toEqual(adopted.dark);
+    const saved = { ...adopted, light: { backdrop: "acrylic", strength: 45 } };
+    expect(loadBackdropChoices("solid", JSON.stringify(saved))).toEqual(saved);
+  });
 
+  it("offers shared effects and the strength slider", () => {
     const onSaveSettings = vi.fn(async () => {});
     const onOpenDefaultApps = vi.fn();
     render(
       <SettingsView
+        backdropChoice={{ backdrop: "mica", strength: 80 }}
+        onBackdropChange={vi.fn()}
         appInfo={{
           version: "0.1.24",
           isDev: false,
@@ -198,12 +205,12 @@ describe("Backdrop options", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: "Solid" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Mica" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Mica Alt" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Acrylic" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Off" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Acrylic Alt" })).not.toBeInTheDocument();
+    expect(screen.getByRole("slider", { name: "Transparency Strength" })).toHaveValue("80");
+    expect(screen.getByRole("radio", { name: "Mica" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Mica Alt" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Acrylic" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Off" })).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "Acrylic Alt" })).not.toBeInTheDocument();
 
     expect(screen.getByRole("button", { name: "Notify Only" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Show & Flash" })).toBeInTheDocument();
@@ -257,6 +264,8 @@ describe("Backdrop options", () => {
     const onReapplyFileAssociations = vi.fn();
     render(
       <SettingsView
+        backdropChoice={{ backdrop: "mica", strength: 80 }}
+        onBackdropChange={vi.fn()}
         appInfo={{
           version: "0.1.24",
           isDev: false,

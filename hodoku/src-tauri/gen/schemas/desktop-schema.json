@@ -2535,6 +2535,36 @@
           "markdownDescription": "Denies the save command without any pre-configured scope."
         },
         {
+          "description": "Lets the UI read which window effects Windows supports, and switch between them.\n#### This default permission set includes:\n\n- `allow-backdrop-support`\n- `allow-set-backdrop`",
+          "type": "string",
+          "const": "fuzen-backdrop:default",
+          "markdownDescription": "Lets the UI read which window effects Windows supports, and switch between them.\n#### This default permission set includes:\n\n- `allow-backdrop-support`\n- `allow-set-backdrop`"
+        },
+        {
+          "description": "Enables the backdrop_support command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-backdrop:allow-backdrop-support",
+          "markdownDescription": "Enables the backdrop_support command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_backdrop command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-backdrop:allow-set-backdrop",
+          "markdownDescription": "Enables the set_backdrop command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the backdrop_support command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-backdrop:deny-backdrop-support",
+          "markdownDescription": "Denies the backdrop_support command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_backdrop command without any pre-configured scope.",
+          "type": "string",
+          "const": "fuzen-backdrop:deny-set-backdrop",
+          "markdownDescription": "Denies the set_backdrop command without any pre-configured scope."
+        },
+        {
           "description": "Allows Fuzen apps and their toast overlay webview to display, coordinate, and dismiss desktop notifications.\n#### This default permission set includes:\n\n- `allow-push-notification`\n- `allow-dismiss-notification`\n- `allow-open-notification`\n- `allow-get-notifications`\n- `allow-resize-overlay`\n- `allow-hide-overlay`\n- `allow-get-overlay-config`\n- `allow-set-overlay-config`\n- `allow-clear-notifications`\n- `allow-allows-notifications`",
           "type": "string",
           "const": "fuzen-notifications:default",

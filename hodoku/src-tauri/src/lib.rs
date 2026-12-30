@@ -195,7 +195,7 @@ struct AppInfo {
     other_data_folder: String,
     can_use_local_data: bool,
     passwords_file: String,
-    backdrop_support: appearance::BackdropSupport,
+    backdrop_support: tauri_plugin_fuzen_backdrop::BackdropSupport,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -714,11 +714,7 @@ fn real_local_app_data_dir(app_identifier: &str) -> PathBuf {
 }
 
 #[tauri::command]
-fn app_info(
-    app: AppHandle,
-    state: State<'_, Arc<AppState>>,
-    backdrop: State<'_, appearance::BackdropState>,
-) -> AppInfo {
+fn app_info(app: AppHandle, state: State<'_, Arc<AppState>>) -> AppInfo {
     let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(Path::to_path_buf))
@@ -750,7 +746,7 @@ fn app_info(
         },
         can_use_local_data: resolved.can_use_local_data,
         passwords_file: state.passwords.path().display().to_string(),
-        backdrop_support: backdrop.support(),
+        backdrop_support: tauri_plugin_fuzen_backdrop::BackdropSupport::detect(),
     }
 }
 
@@ -1012,7 +1008,6 @@ fn open_default_apps_settings() -> Result<(), String> {
 fn save_settings(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
-    backdrop: State<'_, appearance::BackdropState>,
     settings: Settings,
 ) -> Result<Settings, String> {
     let previous = state.settings.get();
@@ -1047,7 +1042,6 @@ fn save_settings(
     }
     if let Some(window) = app.get_webview_window("main") {
         let _ = appearance::apply_theme(&window, saved.appearance.theme);
-        backdrop.apply(&window, saved.appearance.backdrop);
     }
     Ok(saved)
 }
@@ -1641,6 +1635,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fuzen_title_bar::init())
+        .plugin(tauri_plugin_fuzen_backdrop::init())
         .plugin(
             tauri_plugin_fuzen_notifications::Builder::new()
                 .app_identity(AppIdentity {
@@ -1704,10 +1699,7 @@ pub fn run() {
             let session_passwords = Arc::new(SessionPasswords::new());
             let current_settings = settings.get();
 
-            let backdrop = appearance::BackdropState::detect();
             let _ = appearance::apply_theme(&window, current_settings.appearance.theme);
-            backdrop.apply(&window, current_settings.appearance.backdrop);
-            app.manage(backdrop);
 
             let taskbar = Arc::new(TaskbarController::default());
             app.manage(Arc::clone(&taskbar));
