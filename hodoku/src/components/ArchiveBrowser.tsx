@@ -74,6 +74,11 @@ import { BrowseSidebar } from "./browse/BrowseSidebar";
 export interface BrowseTarget {
   path: string;
   seq: number;
+  selectedArchives?: string[];
+}
+
+function isViewTemp(path: string) {
+  return /(?:^|[\\/])hodoku-view-\d+(?:[\\/]|$)/i.test(path);
 }
 
 export interface ArchiveBrowserProps {
@@ -392,8 +397,11 @@ export function ArchiveBrowser({
   }, []);
 
   const loadFolder = useCallback(
-    async (folderPath: string, recordHistory = true) => {
+    async (folderPath: string, recordHistory = true, selectedArchives?: string[], fallback?: string) => {
       hasNavigatedRef.current = true;
+      requestSeqRef.current += 1;
+      setLoading(false);
+      setUnlocking(false);
       const seq = (folderSeqRef.current += 1);
       setFolderLoading(true);
       setFolderError(null);
@@ -409,10 +417,21 @@ export function ArchiveBrowser({
       setLastClickedKey(null);
       setFilterQuery("");
       try {
-        const listing = await onListDirectory(folderPath);
+        const listing = await onListDirectory(folderPath).catch((error) => {
+          if (fallback && fallback !== folderPath && folderSeqRef.current === seq) {
+            return onListDirectory(fallback);
+          }
+          throw error;
+        });
         if (folderSeqRef.current !== seq) return;
         setFolderListing(listing);
-        updatePrefs({ lastFolder: listing.path });
+        if (!isViewTemp(listing.path)) updatePrefs({ lastFolder: listing.path });
+        if (selectedArchives) {
+          const wanted = new Set(selectedArchives.map((path) => path.toLowerCase()));
+          setSelectedPaths(new Set(listing.entries
+            .filter((entry) => entry.kind === "archive" && wanted.has(entry.path.toLowerCase()))
+            .map((entry) => entry.path)));
+        }
         if (recordHistory) {
           pushHistory({ kind: "folder", path: listing.path });
         }
@@ -441,6 +460,8 @@ export function ArchiveBrowser({
     ) => {
       hasNavigatedRef.current = true;
       const seq = (requestSeqRef.current += 1);
+      folderSeqRef.current += 1;
+      setFolderLoading(false);
       if (isUnlock) {
         setUnlocking(true);
       } else {
@@ -520,8 +541,8 @@ export function ArchiveBrowser({
         setPlaces(loaded);
         if (!targetRef.current && !hasNavigatedRef.current && loaded.length > 0) {
           const saved = loadPrefs().lastFolder;
-          const initial = saved ?? loaded[0].path;
-          void loadFolder(initial, true);
+          const initial = saved && !isViewTemp(saved) ? saved : loaded[0].path;
+          void loadFolder(initial, true, undefined, loaded[0].path);
         }
       });
     }, 0);
@@ -537,10 +558,14 @@ export function ArchiveBrowser({
     const timer = window.setTimeout(() => {
       if (lastTargetSeqRef.current === target.seq) return;
       lastTargetSeqRef.current = target.seq;
-      void loadArchive(target.path);
+      if (target.selectedArchives) {
+        void loadFolder(target.path, true, target.selectedArchives);
+      } else {
+        void loadArchive(target.path);
+      }
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [target, loadArchive]);
+  }, [target, loadArchive, loadFolder]);
 
   const isNested = parentFrames.length > 0;
   const missingPart = mode === "archive" && archive ? (archive.missingPart ?? null) : null;

@@ -61,6 +61,30 @@ const SAMPLE_ARCHIVE: BrowseArchiveResponse = {
 };
 
 describe("ArchiveBrowser", () => {
+  it("selects just staged archives in the first folder and preserves Back", async () => {
+    const path = "D:\\Packs";
+    const props = {
+      defaultPlace: "smart" as const, defaultDelete: false,
+      onBrowseArchive: async () => SAMPLE_ARCHIVE,
+      onOpenEntry: vi.fn(), onExtractSelected: vi.fn(), onExtractAll: vi.fn(),
+      onPickArchive: vi.fn(), onPickFolder: vi.fn(), onChooseAnother: vi.fn(), onErrorToast: vi.fn(),
+      onListDirectory: async () => ({
+        path, parent: "D:\\", entries: ["one.zip", "two.zip"].map((name) => ({
+          path: path + "\\" + name, name, kind: "archive" as const, partsCount: 1, format: "ZIP",
+        })),
+      }),
+    };
+    const browser = (target: React.ComponentProps<typeof ArchiveBrowser>["target"]) =>
+      <ContextMenuProvider><ArchiveBrowser {...props} target={target} /></ContextMenuProvider>;
+    const { rerender } = render(browser({ path: "D:\\Archives\\Album.zip", seq: 1 }));
+    await screen.findByText("cover.png");
+    rerender(browser({ path, seq: 2, selectedArchives: ["d:\\packs\\ONE.zip", "E:\\two.zip"] }));
+    expect(await screen.findByLabelText("Select one.zip")).toBeChecked();
+    expect(screen.getByLabelText("Select two.zip")).not.toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await screen.findByText("cover.png");
+  });
+
   it("navigates virtual folders, filters, and extracts selected items here", async () => {
     const onBrowseArchive = vi.fn(async () => SAMPLE_ARCHIVE);
     const onExtractSelected = vi.fn(async () => 42);

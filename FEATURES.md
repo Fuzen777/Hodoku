@@ -84,3 +84,4 @@ When the destination itself is named `Game`, Smart places multiple items directl
 - The Browse path bar reveals the current folder automatically, fades clipped edges and scrolls horizontally with the mouse wheel.
 - **Archives First** pins archives above folders in grouped and ungrouped Browse views. The toggle is off by default and remembered.
 - Click **Copy Path** for the Windows path or right-click for the full breadcrumb, including nested archives.
+- Staging keeps Extract active and prepares Browse at the archive root or the first folder with the newly staged archives selected. Browse ignores stale temporary locations.

@@ -100,7 +100,7 @@ function HodokuApp() {
   const passwordSaveChainRef = useRef<Promise<void>>(Promise.resolve());
   const [passwordsPath, setPasswordsPath] = useState("");
   const [queue, setQueue] = useState<QueueSnapshot>({ staged: [], jobs: [] });
-  const stagedCountRef = useRef(0);
+  const stagedRef = useRef<QueueSnapshot["staged"]>([]);
   const [browseTarget, setBrowseTarget] = useState<BrowseTarget | null>(null);
   const browseSeqRef = useRef(0);
   const [dragging, setDragging] = useState(false);
@@ -285,10 +285,6 @@ function HodokuApp() {
     };
   }, [view, refreshFileAssociations]);
 
-  useEffect(() => {
-    stagedCountRef.current = queue.staged.length;
-  }, [queue.staged.length]);
-
   const reportUnsupported = useCallback(
     (count: number) => {
       if (count > 0) {
@@ -345,6 +341,23 @@ function HodokuApp() {
 
   useEffect(() => {
     let mounted = true;
+    let receivedQueue = false;
+    const acceptQueue = (snapshot: QueueSnapshot) => {
+      const previous = stagedRef.current;
+      stagedRef.current = snapshot.staged;
+      setQueue(snapshot);
+      if (previous.length === snapshot.staged.length &&
+          previous.every((item, index) => item.archivePath === snapshot.staged[index].archivePath)) return;
+      const existing = new Set(previous.map((item) => item.archivePath));
+      const added = snapshot.staged.filter((item) => !existing.has(item.archivePath));
+      if (added.length === 0) return;
+      const first = added[0];
+      setBrowseTarget({
+        seq: ++browseSeqRef.current,
+        path: added.length === 1 ? first.archivePath : first.folder,
+        selectedArchives: added.length > 1 ? added.map((item) => item.archivePath) : undefined,
+      });
+    };
     const init = async () => {
       const [
         info,
@@ -377,8 +390,7 @@ function HodokuApp() {
       lastPersistedPasswordsRef.current = loadedPasswords.passwords;
       setPasswordsBase(loadedPasswords.passwords);
       setPasswordsPath(loadedPasswords.path);
-      setQueue(snapshot);
-      stagedCountRef.current = snapshot.staged.length;
+      if (!receivedQueue) acceptQueue(snapshot);
       if (pendingBrowse) {
         openInBrowser(pendingBrowse);
       }
@@ -390,8 +402,8 @@ function HodokuApp() {
 
     const unlistenQueue = api.onQueue((snapshot) => {
       if (mounted) {
-        stagedCountRef.current = snapshot.staged.length;
-        setQueue(snapshot);
+        receivedQueue = true;
+        acceptQueue(snapshot);
       }
     });
     const unlistenNav = api.onNav((next) => {
@@ -424,7 +436,7 @@ function HodokuApp() {
         void api.markInteracted();
         void api.inspectDroppedPaths(paths).then((info) => {
           reportUnsupportedRef.current(info.unsupported.length);
-          if (info.archivePaths.length === 1 && stagedCountRef.current === 0) {
+          if (info.archivePaths.length === 1 && stagedRef.current.length === 0) {
             openInBrowser(info.archivePaths[0]);
             return;
           }
@@ -511,7 +523,7 @@ function HodokuApp() {
     if (chosen.length === 0) return;
     const info = await api.inspectDroppedPaths(chosen);
     reportUnsupported(info.unsupported.length);
-    if (info.archivePaths.length === 1 && stagedCountRef.current === 0) {
+    if (info.archivePaths.length === 1 && stagedRef.current.length === 0) {
       openInBrowser(info.archivePaths[0]);
       return;
     }
