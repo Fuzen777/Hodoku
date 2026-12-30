@@ -22,6 +22,7 @@ export interface DetailsItem {
 }
 
 export interface BrowseDetailsPaneProps {
+  preview?: React.ReactNode;
   selectedItem: DetailsItem | null;
   selectionCount: number;
   selectionSummaryLabel: string | null;
@@ -42,6 +43,7 @@ function MetaRow({ label, value }: { label: string; value: string }) {
 }
 
 export function BrowseDetailsPane({
+  preview,
   selectedItem,
   selectionCount,
   selectionSummaryLabel,
@@ -69,6 +71,7 @@ export function BrowseDetailsPane({
           </div>
         ) : selectedItem ? (
           <>
+            {preview}
             <div className="flex flex-col items-center gap-2 rounded-[10px] border border-line-soft bg-control px-3 py-5 text-center">
               <EntryIcon
                 name={selectedItem.name}

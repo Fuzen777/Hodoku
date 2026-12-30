@@ -335,6 +335,35 @@ pub(super) fn test_archive(
     Ok(listing)
 }
 
+pub(crate) fn preview(
+    archive: &Path,
+    path: &str,
+    password: Option<&str>,
+    limit: u64,
+) -> Result<Vec<u8>, Failure> {
+    let command = ProgramCommand::new(resolve_exe(None)?)
+        .args([
+            "x",
+            "-so",
+            "-spd",
+            "-sccUTF-8",
+            &format!("-p{}", password.unwrap_or("")),
+            "--",
+        ])
+        .arg(archive)
+        .arg(path);
+    let (status, data, error) = process::read_binary(&command, limit).map_err(map_run_error)?;
+    if !status.success() {
+        return Err(classify_7z_output(
+            "",
+            &error,
+            status.code().unwrap_or(-1),
+            password.is_some(),
+        ));
+    }
+    Ok(data)
+}
+
 /// Tests a single archive entry against `password` without writing files to disk.
 pub(super) fn test_entry(
     archive: &Path,

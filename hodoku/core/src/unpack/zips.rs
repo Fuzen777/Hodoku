@@ -208,6 +208,16 @@ pub(super) fn read_entry(
     password: Option<&str>,
     max_bytes: u64,
 ) -> Result<Vec<u8>, Failure> {
+    read_bounded(parts, entry_index, password, max_bytes, false)
+}
+
+pub(crate) fn read_bounded(
+    parts: &[&Path],
+    entry_index: u32,
+    password: Option<&str>,
+    max_bytes: u64,
+    prefix: bool,
+) -> Result<Vec<u8>, Failure> {
     let mut archive = open(parts)?;
     let index = entry_index as usize;
     let mut file = match password {
@@ -220,17 +230,25 @@ pub(super) fn read_entry(
             "selected entry is not a regular file".to_owned(),
         ));
     }
-    if file.size() > max_bytes {
+    if !prefix && file.size() > max_bytes {
         return Err(Failure::Unsupported(format!(
             "entry exceeds {max_bytes} bytes"
         )));
     }
     let capacity = usize::try_from(file.size().min(max_bytes)).unwrap_or(0);
     let mut out = Vec::with_capacity(capacity);
-    let mut limited = (&mut file).take(max_bytes.saturating_add(1));
+    let mut limited = (&mut file).take(if prefix {
+        max_bytes
+    } else {
+        max_bytes.saturating_add(1)
+    });
     limited
         .read_to_end(&mut out)
         .map_err(|error| map_read_error(error, password.is_some()))?;
+    if prefix && password.is_some() {
+        std::io::copy(&mut file, &mut std::io::sink())
+            .map_err(|error| map_read_error(error, true))?;
+    }
     if out.len() as u64 > max_bytes {
         return Err(Failure::Unsupported(format!(
             "entry exceeds {max_bytes} bytes"

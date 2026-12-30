@@ -79,6 +79,8 @@ const DEFAULT_CONTEXT_MENU_STATUS: ContextMenuStatus = {
 const EMPTY_QUEUE: QueueSnapshot = { staged: [], jobs: [] };
 
 export const api = {
+  previewEntry: (archivePath: string, entryIndex: number, text: boolean, password?: string) =>
+    invoke<ArrayBuffer>("preview_entry", { archivePath, entryIndex, text, password }),
   browseIcon: (extension: string, folder: boolean, size: number) =>
     invoke<ArrayBuffer>("browse_icon", { extension, folder, size }),
   async appInfo(): Promise<AppInfo> {

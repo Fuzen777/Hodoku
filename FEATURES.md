@@ -90,3 +90,4 @@ When the destination itself is named `Game`, Smart places multiple items directl
 - Drag a rectangle from blank space in Browse to select items. Ctrl adds to the selection, Escape restores it, and dragging near an edge scrolls.
 - Windows association icons appear in Browse and Details, with line icons as fallback. Looking up an icon never opens or extracts a file.
 - New Browse layouts default to horizontal Tiles grouped by type. Tiles allow two lines for names and a details line. Saved layout choices stay intact.
+- **Quick Look** previews PNG, JPEG, GIF, WebP, BMP, ICO, text and code in Details. Space opens a larger view, arrows browse supported files, and Escape closes it. Text stops at 1 MiB. Files over 32 MiB and large potentially solid archives require explicit loading. Images are limited to 48 MiB and 16 megapixels.

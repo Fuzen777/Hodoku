@@ -1245,6 +1245,67 @@ async fn browse_archive(
 }
 
 #[tauri::command]
+async fn preview_entry(
+    state: State<'_, Arc<AppState>>,
+    archive_path: String,
+    entry_index: u32,
+    password: Option<String>,
+    text: bool,
+) -> Result<tauri::ipc::Response, String> {
+    let state = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        static PREVIEW: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = PREVIEW
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let key = normalize_session_key(&archive_path);
+        let (set, entry, tar, verified) = {
+            let sessions = state
+                .browse_sessions
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let session = sessions.get(&key).ok_or("Archive closed")?;
+            let entry = session
+                .entries
+                .iter()
+                .find(|entry| entry.index == entry_index)
+                .ok_or("Missing entry")?;
+            (
+                session.set.clone(),
+                entry.clone(),
+                session.cached_inner_tar.clone(),
+                session.verified_password.clone(),
+            )
+        };
+        let candidates = if let Some(password) = password {
+            vec![password]
+        } else {
+            let mut candidates = state
+                .session_passwords
+                .combined_with(state.passwords.list().unwrap_or_default());
+            if let Some(password) = verified {
+                candidates.insert(0, password);
+            }
+            candidates
+        };
+        match browse::preview_entry(&set, &entry, tar.as_deref(), &candidates, text) {
+            Ok((data, used)) => {
+                if let Some(password) = used {
+                    state.session_passwords.add(&password);
+                }
+                Ok(tauri::ipc::Response::new(data))
+            }
+            Err(UnpackProblem::NeedsPassword | UnpackProblem::WrongPassword { .. }) => {
+                Err("locked".to_owned())
+            }
+            Err(problem) => Err(problem.to_string()),
+        }
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
 async fn open_archive_entry(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
@@ -1788,6 +1849,7 @@ pub fn run() {
             inspect_dropped_paths,
             browse_archive,
             open_archive_entry,
+            preview_entry,
             extract_archive_entries,
             list_browse_places,
             browse_icon::browse_icon,

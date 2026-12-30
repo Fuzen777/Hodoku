@@ -20,6 +20,55 @@ use crate::unpack::{
 };
 use crate::work_ledger::WorkLedger;
 
+/// Preview regular entries only. Never hand a file to its associated program.
+pub fn preview_entry(
+    set: &ArchiveSet,
+    entry: &ArchiveEntry,
+    cached_tar: Option<&Path>,
+    passwords: &[String],
+    text: bool,
+) -> Result<(Vec<u8>, Option<String>), UnpackProblem> {
+    let limit = if text { 1024 * 1024 } else { 48 * 1024 * 1024 };
+    if entry.is_dir
+        || entry.is_symlink
+        || files::safe_relative(&entry.path).is_none()
+        || (!text && entry.size > limit)
+    {
+        return Err(UnpackProblem::Unsupported {
+            detail: "file is unsafe or too large to preview".into(),
+        });
+    }
+    let source = cached_tar
+        .or_else(|| set.first())
+        .ok_or_else(|| UnpackProblem::MissingPart {
+            part: set.part_name(1),
+        })?;
+    let candidates = (!entry.encrypted)
+        .then_some(None)
+        .into_iter()
+        .chain(passwords.iter().map(|p| Some(p.as_str())));
+    for password in candidates {
+        let result = if set.format == Format::Zip {
+            zips::read_bounded(&set.leading_parts(), entry.index, password, limit, text)
+        } else {
+            sevenz_cli::preview(source, &entry.path, password, limit)
+        };
+        match result {
+            Ok(data) if data.len() as u64 == entry.size.min(limit) => {
+                return Ok((data, password.map(str::to_owned)));
+            }
+            Ok(_) => {
+                return Err(UnpackProblem::Damaged {
+                    detail: "unexpected preview length".into(),
+                });
+            }
+            Err(Failure::WrongPassword | Failure::NeedsPassword) => continue,
+            Err(other) => return Err(unpack::problem(other)),
+        }
+    }
+    Err(UnpackProblem::NeedsPassword)
+}
+
 /// Sidebar location category in the Explorer-style Browse page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1067,6 +1116,10 @@ mod tests {
             .iter()
             .find(|e| e.path == "docs/readme.txt")
             .unwrap();
+        assert_eq!(
+            preview_entry(&set, readme, None, &[], true).unwrap().0,
+            b"hello"
+        );
         let opened = extract_entry_for_open(
             &set,
             readme,

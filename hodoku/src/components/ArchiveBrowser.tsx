@@ -74,6 +74,8 @@ import { BrowseDetailsPane, type DetailsItem } from "./browse/BrowseDetailsPane"
 import { EntryIcon } from "./browse/BrowseIcons";
 import { BrowseSidebar } from "./browse/BrowseSidebar";
 import { useMarquee } from "./browse/useMarquee";
+import { QuickLook } from "./browse/QuickLook";
+import { supportsPreview } from "./browse/previewFormat";
 
 export interface BrowseTarget {
   path: string;
@@ -321,6 +323,7 @@ export function ArchiveBrowser({
   const [filterQuery, setFilterQuery] = useState("");
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(() => new Set());
   const marquee = useMarquee(selectedPaths, setSelectedPaths);
+  const [largePreview, setLargePreview] = useState(false);
   const [lastClickedKey, setLastClickedKey] = useState<string | null>(null);
   const [openingIndex, setOpeningIndex] = useState<number | null>(null);
 
@@ -1058,9 +1061,37 @@ export function ArchiveBrowser({
     }
   };
 
+  const previewRows = useMemo(() => selectableRows.filter((row) =>
+    row.entryIndex !== null && !row.isDir && supportsPreview(row.name)), [selectableRows]);
+  const previewRow = selectedPaths.size === 1 ? previewRows.find((row) => selectedPaths.has(row.key)) : undefined;
+  const preview = previewRow && archive && mode === "archive" ? (
+    <QuickLook key={archive.archivePath + ":" + previewRow.entryIndex + ":" + largePreview}
+      name={previewRow.name} archivePath={archive.archivePath} index={previewRow.entryIndex!}
+      size={previewRow.size} large={largePreview}
+      manual={previewRow.size > 32 * 1024 ** 2 ||
+        (!/^(zip|cbz)$/i.test(archive.format) && archive.totalBytes > 32 * 1024 ** 2)} />
+  ) : null;
+
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     const tag = (event.target as HTMLElement | null)?.tagName;
     const inField = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+    if (largePreview && previewRow) {
+      if (event.key === "Escape" || (!inField && event.key === " " && tag !== "BUTTON")) {
+        event.preventDefault();
+        setLargePreview(false);
+      } else if (!inField && ["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown"].includes(event.key)) {
+        event.preventDefault();
+        const delta = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
+        const next = previewRows[previewRows.indexOf(previewRow) + delta];
+        if (next) setSelectedPaths(new Set([next.key]));
+      }
+      return;
+    }
+    if (preview && event.key === " " && !inField && tag !== "BUTTON") {
+      event.preventDefault();
+      setLargePreview(true);
+      return;
+    }
     if (event.altKey && event.key === "ArrowLeft") {
       event.preventDefault();
       navigateHistory(-1);
@@ -1877,6 +1908,18 @@ export function ArchiveBrowser({
       className="flex h-full min-h-0 flex-1 flex-col overflow-hidden outline-none"
     >
       {/* Unified Single-Row Explorer Toolbar */}
+      {largePreview && preview && (
+        <dialog ref={(dialog) => {
+          if (dialog && !dialog.open) dialog.showModal();
+        }} aria-label="Quick Look" onCancel={() => setLargePreview(false)}
+          className="m-auto w-[86vw] max-w-5xl rounded-xl border border-line bg-surface p-4 text-fg backdrop:bg-black/50">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <span className="truncate text-sm font-medium">{previewRow?.name}</span>
+            <button type="button" aria-label="Close Preview" onClick={() => setLargePreview(false)}><X className="size-4" /></button>
+          </div>
+          {preview}
+        </dialog>
+      )}
       <div className="flex h-11 shrink-0 items-center gap-1.5 border-b border-line bg-surface px-2.5">
         {hasSidebarContent && (
           <button
@@ -2270,6 +2313,7 @@ export function ArchiveBrowser({
 
         {prefs.detailsOpen && (
           <BrowseDetailsPane
+            preview={!largePreview && preview}
             selectedItem={activeDetailsItem}
             selectionCount={selectedPaths.size}
             selectionSummaryLabel={

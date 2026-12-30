@@ -243,6 +243,45 @@ fn read_until_line_end(reader: &mut impl BufRead, out: &mut Vec<u8>) -> io::Resu
     }
 }
 
+/// Read a bounded binary prefix, draining the rest for password and CRC validation.
+pub(crate) fn read_binary(
+    command: &ProgramCommand,
+    limit: u64,
+) -> Result<(ExitStatus, Vec<u8>, String), RunError> {
+    let mut process = SpawnedProcess::start(command)?;
+    let stdout = process.child.stdout.take().expect("piped output");
+    let stderr = process.child.stderr.take().expect("piped errors");
+    fn collect(mut pipe: impl Read, limit: u64) -> io::Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        pipe.by_ref().take(limit).read_to_end(&mut bytes)?;
+        io::copy(&mut pipe, &mut io::sink())?;
+        Ok(bytes)
+    }
+    let output = thread::spawn(move || collect(stdout, limit));
+    let errors = thread::spawn(move || collect(stderr, 8192));
+    let start = Instant::now();
+    while !process.has_exited() {
+        if start.elapsed() > Duration::from_secs(60) {
+            process.end_tree();
+            let _ = process.child.wait();
+            return Err(RunError::TimedOut);
+        }
+        thread::sleep(POLL_INTERVAL);
+    }
+    let status = process.child.wait().map_err(RunError::Wait)?;
+    let join = |reader: thread::JoinHandle<io::Result<Vec<u8>>>| {
+        reader
+            .join()
+            .unwrap_or_else(|_| Err(io::Error::other("preview reader stopped")))
+            .map_err(RunError::Wait)
+    };
+    Ok((
+        status,
+        join(output)?,
+        String::from_utf8_lossy(&join(errors)?).into_owned(),
+    ))
+}
+
 struct SpawnedProcess {
     child: Child,
     tree: process_tree::ProcessTree,
