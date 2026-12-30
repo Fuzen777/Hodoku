@@ -12,7 +12,7 @@ Inherits the workspace's shared [DESIGN](../../DESIGN.md). Where this file diffe
 | Declaration | Choice |
 | --- | --- |
 | Signature color | Murasaki purple (`#7e4a9e` Fill, `#c9a0e0` Text) |
-| Density | Comfortable |
+| List density | Compact, so that Browse shows more files at once |
 | Icon set | Lucide |
 | Touch support | No |
 | Themes | Dark and Light (follows Windows, with title-bar switcher) |
