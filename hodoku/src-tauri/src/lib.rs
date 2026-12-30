@@ -3,6 +3,7 @@
 
 mod appearance;
 mod args;
+mod browse_icon;
 
 use std::collections::HashMap;
 use std::fs;
@@ -1783,6 +1784,7 @@ pub fn run() {
             open_archive_entry,
             extract_archive_entries,
             list_browse_places,
+            browse_icon::browse_icon,
             list_browse_directory,
             reveal_in_explorer,
             open_path,

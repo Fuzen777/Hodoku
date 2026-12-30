@@ -79,6 +79,8 @@ const DEFAULT_CONTEXT_MENU_STATUS: ContextMenuStatus = {
 const EMPTY_QUEUE: QueueSnapshot = { staged: [], jobs: [] };
 
 export const api = {
+  browseIcon: (extension: string, folder: boolean, size: number) =>
+    invoke<ArrayBuffer>("browse_icon", { extension, folder, size }),
   async appInfo(): Promise<AppInfo> {
     if (!isTauri()) return DEFAULT_APP_INFO;
     return invoke<AppInfo>("app_info");

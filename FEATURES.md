@@ -86,3 +86,4 @@ When the destination itself is named `Game`, Smart places multiple items directl
 - Click **Copy Path** for the Windows path or right-click for the full breadcrumb, including nested archives.
 - Staging keeps Extract active and prepares Browse at the archive root or the first folder with the newly staged archives selected. Browse ignores stale temporary locations.
 - Drag a rectangle from blank space in Browse to select items. Ctrl adds to the selection, Escape restores it, and dragging near an edge scrolls.
+- Windows association icons appear in Browse and Details, with line icons as fallback. Looking up an icon never opens or extracts a file.
