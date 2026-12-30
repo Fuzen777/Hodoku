@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ContextMenuProvider } from "@fuzen/ui/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArchiveBrowser } from "./ArchiveBrowser";
 import type { BrowseArchiveResponse, DirectoryListing, FsPlace, OpenEntryResponse } from "../types";
 
@@ -61,6 +61,16 @@ const SAMPLE_ARCHIVE: BrowseArchiveResponse = {
 };
 
 describe("ArchiveBrowser", () => {
+  beforeEach(() => {
+    const saved = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => saved.set(key, value),
+      removeItem: (key: string) => saved.delete(key),
+    });
+    localStorage.setItem("hodoku.browse.prefs.v1", JSON.stringify({ viewMode: "list", groupByType: false }));
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
   it("selects just staged archives in the first folder and preserves Back", async () => {
     const path = "D:\\Packs";
     const props = {
@@ -330,7 +340,8 @@ describe("ArchiveBrowser", () => {
     );
   });
 
-  it("supports Group by Type, List/Grid toggle, and Details inspector metadata", async () => {
+  it("defaults to grouped Tiles with sorting and retains Grid and Details", async () => {
+    localStorage.removeItem("hodoku.browse.prefs.v1");
     renderWithMenu(
       <ArchiveBrowser
         target={{ path: "D:\\Archives\\Album.zip", seq: 1 }}
@@ -353,8 +364,13 @@ describe("ArchiveBrowser", () => {
     expect(screen.getByText("Store")).toBeInTheDocument();
     expect(screen.getByText("95%")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Group by Type" }));
     expect(screen.getByText("Images (1)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tiles View" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Sort By" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Size" }));
+    expect(JSON.parse(localStorage.getItem("hodoku.browse.prefs.v1")!).sortKey).toBe("size");
+    fireEvent.click(screen.getByRole("button", { name: "Group by Type" }));
+    expect(screen.queryByText("Images (1)")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Grid View" }));
     expect(screen.getByRole("button", { name: "Grid View" })).toHaveAttribute(

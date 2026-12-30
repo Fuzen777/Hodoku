@@ -15,6 +15,8 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  ArrowUpDown,
+  PanelsTopLeft,
   Check,
   Copy,
   ChevronDown,
@@ -171,7 +173,7 @@ interface BrowserPrefs {
   sidebarOpen: boolean;
   sidebarWidth: number;
   detailsOpen: boolean;
-  viewMode: "list" | "grid";
+  viewMode: "list" | "grid" | "tiles";
   groupByType: boolean;
   archivesFirst: boolean;
   sortKey: SortKey;
@@ -185,8 +187,8 @@ const DEFAULT_PREFS: BrowserPrefs = {
   sidebarOpen: true,
   sidebarWidth: 230,
   detailsOpen: true,
-  viewMode: "list",
-  groupByType: false,
+  viewMode: "tiles",
+  groupByType: true,
   archivesFirst: false,
   sortKey: "name",
   sortDir: "asc",
@@ -205,8 +207,8 @@ function loadPrefs(): BrowserPrefs {
           ? Math.min(420, Math.max(180, parsed.sidebarWidth))
           : 230,
       detailsOpen: typeof parsed.detailsOpen === "boolean" ? parsed.detailsOpen : true,
-      viewMode: parsed.viewMode === "grid" ? "grid" : "list",
-      groupByType: typeof parsed.groupByType === "boolean" ? parsed.groupByType : false,
+      viewMode: parsed.viewMode === "grid" || parsed.viewMode === "list" ? parsed.viewMode : "tiles",
+      groupByType: parsed.groupByType !== false,
       archivesFirst: parsed.archivesFirst === true,
       sortKey:
         parsed.sortKey === "name" ||
@@ -1334,6 +1336,10 @@ export function ArchiveBrowser({
     );
   };
 
+  const tiles = prefs.viewMode === "tiles";
+  const cardLayout = tiles
+    ? "grid grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))] gap-1.5"
+    : "grid grid-cols-[repeat(auto-fill,minmax(min(100%,124px),1fr))] gap-1.5";
   const renderGridCard = (row: UnifiedRow) => {
     const isSelected = selectedPaths.has(row.key);
     return (
@@ -1343,7 +1349,9 @@ export function ArchiveBrowser({
         onClick={(event) => handleRowClick(row, event)}
         onDoubleClick={() => handleRowDoubleClick(row)}
         onContextMenu={(event) => handleRowContextMenu(row, event)}
-        className={`relative flex flex-col items-center gap-2 rounded-[10px] border p-3 text-center select-none cursor-default transition-colors ${
+        className={`relative flex min-w-0 items-center gap-2 rounded-[10px] border select-none cursor-default transition-colors ${
+          tiles ? "min-h-18 px-2 py-1.5" : "flex-col p-3 text-center"
+        } ${
           isSelected
             ? "bg-active-fill border-line"
             : "border-transparent hover:bg-control"
@@ -1356,24 +1364,27 @@ export function ArchiveBrowser({
           disabled={row.isSymlink}
           onClick={(event) => event.stopPropagation()}
           onChange={() => toggleRowCheckbox(row.key)}
-          className="absolute left-2 top-2 size-3.5 accent-[var(--color-accent-fill)] cursor-pointer disabled:opacity-40"
+          className={`size-3.5 shrink-0 accent-[var(--color-accent-fill)] cursor-pointer disabled:opacity-40 ${tiles ? "" : "absolute left-2 top-2"}`}
         />
         <EntryIcon
           name={row.name}
           isDir={row.isDir}
           isSymlink={row.isSymlink}
           isArchive={row.isArchive}
-          className="size-9 text-fg-secondary mt-2"
+          className={tiles ? "size-8 shrink-0 text-fg-secondary" : "size-9 text-fg-secondary mt-2"}
         />
-        <span className="w-full truncate text-xs text-fg" data-tooltip={row.path}>
-          {row.name}
-        </span>
-        <span className="text-[11px] text-fg-muted tabular-nums">
-          {row.isDir
-            ? mode === "archive"
-              ? strings.browse.itemCount(row.fileCount)
-              : row.typeLabel
-            : formatBytes(row.size)}
+        <span className={tiles ? "min-w-0 flex-1" : "contents"}>
+          <span className={tiles ? "line-clamp-2 text-[13px] leading-4 text-fg [overflow-wrap:anywhere]" : "w-full truncate text-xs text-fg"} data-tooltip={row.path}>
+            {row.name}
+          </span>
+          <span className="block truncate text-[11px] text-fg-muted tabular-nums">
+            {tiles && (!row.isDir || mode === "archive") && row.typeLabel + " · "}
+            {row.isDir
+              ? mode === "archive"
+                ? strings.browse.itemCount(row.fileCount)
+                : row.typeLabel
+              : formatBytes(row.size)}
+          </span>
         </span>
       </div>
     );
@@ -1830,7 +1841,7 @@ export function ArchiveBrowser({
                       {group.rows.map(renderListRow)}
                     </ul>
                   ) : (
-                    <div className="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-1.5">
+                    <div className={cardLayout}>
                       {group.rows.map(renderGridCard)}
                     </div>
                   )}
@@ -1840,7 +1851,7 @@ export function ArchiveBrowser({
           ) : prefs.viewMode === "list" ? (
             <ul className="divide-y divide-line-soft">{unifiedRows.map(renderListRow)}</ul>
           ) : (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-1.5 p-2.5">
+            <div className={cardLayout + " p-2.5"}>
               {unifiedRows.map(renderGridCard)}
             </div>
           )}
@@ -2074,6 +2085,25 @@ export function ArchiveBrowser({
 
         <button
           type="button"
+          aria-label={strings.browse.sortBy}
+          data-tooltip={strings.browse.sortBy}
+          aria-haspopup="menu"
+          className="inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] text-fg-secondary hover:bg-control hover:text-fg cursor-pointer"
+          onClick={(event) => {
+            const columns: [SortKey, string][] = [
+              ["name", strings.browse.colName], ["type", strings.browse.colType],
+              ["size", strings.browse.colSize],
+              mode === "archive" ? ["packed", strings.browse.colPacked] : ["modified", strings.browse.colModified],
+            ];
+            openContextMenu(event, columns.map(([key, label]) => ({
+              id: key, label, icon: renderSortIcon(key), onSelect: () => handleSortClick(key),
+            })), { density: "compact" });
+          }}
+        >
+          <ArrowUpDown className="size-4" />
+        </button>
+        <button
+          type="button"
           aria-label={strings.browse.groupByType}
           data-tooltip={strings.browse.groupByType}
           aria-pressed={prefs.groupByType}
@@ -2113,6 +2143,18 @@ export function ArchiveBrowser({
             }`}
           >
             <List className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            aria-label={strings.browse.viewTiles}
+            data-tooltip={strings.browse.viewTiles}
+            aria-pressed={tiles}
+            onClick={() => updatePrefs({ viewMode: "tiles" })}
+            className={`inline-flex size-6 items-center justify-center rounded-[4px] cursor-pointer ${
+              tiles ? "bg-active-fill text-fg" : "text-fg-muted hover:text-fg"
+            }`}
+          >
+            <PanelsTopLeft className="size-3.5" />
           </button>
           <button
             type="button"

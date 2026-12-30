@@ -110,6 +110,8 @@ export const strings = {
     copyFullPath: "Copy Full Breadcrumb Path",
     copyFailed: "Could not copy the path to the clipboard.",
     viewList: "List View",
+    viewTiles: "Tiles View",
+    sortBy: "Sort By",
     viewGrid: "Grid View",
     showInExplorer: "Show in Explorer",
     extractSmart: "Extract Smart",
