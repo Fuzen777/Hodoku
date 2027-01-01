@@ -21,7 +21,8 @@ title: AGENTS
 | `hodoku/resources/7z` | Bundled `7z.exe` and `7z.dll` (26.04 x64). |
 | `hodoku/public/favicon.svg` | Web/UI app icon SVG. |
 | `hodoku/src-tauri/icons` | Generated multi-size ICO, PNG, and Windows Store logo assets (`source.svg` canonical source). |
-| `Scripts/Check.cmd` | Runs `cargo fmt --check`, Clippy, `cargo test`, and `npm run check`. |
+| `Scripts/Check.cmd` | Runs `cargo fmt --check`, Clippy, `cargo test`, and `npm run check`, then, passed or not, `Prune-Build.ps1`, keeping the checks' exit code. |
+| `Scripts/Prune-Build.ps1` | Deletes old builds of our own crates from the build folder (copied from Tsundoku's). `-WhatIf` only lists. The daily Cap Build Folders task runs it too. |
 | `Scripts/Generate-Icons.mjs` | Zero-dependency headless Chrome/Edge icon generator. |
 | `Scripts/Hodoku - Build-Portable.cmd` | Builds and publishes portable Hodoku to `D:\Apps\Fuzen\Hodoku` via `Apps/Publish-Portable.ps1`. |
 | `Scripts/Hodoku Dev - Build-Portable.cmd` | Builds the optimized Hodoku Dev into `D:\Dev\Apps\Hodoku Dev` and opens it, leaving the daily app alone. |
