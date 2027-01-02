@@ -14,9 +14,9 @@
   --color-active-fill: light-dark(rgb(0 0 0 / 0.12), #404040);
   --color-line: light-dark(rgb(0 0 0 / 0.12), #404040);
   --color-line-soft: light-dark(rgb(0 0 0 / 0.08), #2d2d2d);
-  --color-accent: light-dark(#6b3a8a, #c9a0e0);
-  --color-accent-fill: #7e4a9e;
-  --color-accent-fill-hover: #9058b3;
+  --color-accent: light-dark(#5b50d6, #aaa3ff);
+  --color-accent-fill: #5b50d6;
+  --color-accent-fill-hover: #6a60e0;
   --color-on-accent: #ffffff;
   --color-progress-fill: light-dark(#525252, #a1a1a1);
 

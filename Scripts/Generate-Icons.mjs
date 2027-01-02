@@ -1,6 +1,6 @@
 /**
  * Generates Hodoku's app icon assets from the shared dark rounded tile and unfolded-furoshiki
- * glyph in Murasaki purple (#c9a0e0 on #111111 with #404040 outline).
+ * glyph in violet (#aaa3ff on #111111 with #404040 outline).
  *
  * Uses installed Chrome or Edge in headless mode so no npm dependencies are required.
  * Produces:
@@ -56,10 +56,10 @@ function buildIconSvg(size = 1024, options = {}) {
     : "";
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 1024 1024">
-  <!-- Hodoku app icon: Unfolded furoshiki cloth with rising arrow in Murasaki purple on the shared dark tile. -->
+  <!-- Hodoku app icon: Unfolded furoshiki cloth with rising arrow in violet on the shared dark tile. -->
   <rect x="64" y="64" width="896" height="896" rx="200" fill="#111111"/>
   <rect x="64" y="64" width="896" height="896" rx="200" fill="none" stroke="#404040" stroke-width="${tileBorderWidth}"/>
-  <g fill="none" stroke="#c9a0e0" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round">
+  <g fill="none" stroke="#aaa3ff" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round">
     <path d="M512 832 L196 632 C262 630 330 600 370 554"/>
     <path d="M512 832 L828 632 C762 630 694 600 654 554"/>
     <path d="M370 554 L512 648 L654 554"/>
@@ -233,11 +233,11 @@ function main() {
         .zoom img { image-rendering: pixelated; border: 1px solid #404040; border-radius: 4px; }
         .swatch { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; font-size: 12px; font-weight: 500; margin-right: 10px; }
       </style></head><body>
-        <h1>Hodoku App Icon &amp; Murasaki Purple Preview</h1>
+        <h1>Hodoku App Icon &amp; Violet Preview</h1>
         <p>Unfolded furoshiki cloth with rising arrow — optical stroke tuning for 16 px, 24 px, and 32 px</p>
         <div style="margin-bottom: 16px;">
-          <span class="swatch" style="background:#7e4a9e;color:#ffffff">Fill #7e4a9e</span>
-          <span class="swatch" style="background:#111111;color:#c9a0e0;border:1px solid #404040">Text #c9a0e0</span>
+          <span class="swatch" style="background:#5b50d6;color:#ffffff">Fill #5b50d6</span>
+          <span class="swatch" style="background:#111111;color:#aaa3ff;border:1px solid #404040">Text #aaa3ff</span>
         </div>
         ${strip("#111111", "#a1a1a1")}
         ${strip("#202020", "#a1a1a1")}

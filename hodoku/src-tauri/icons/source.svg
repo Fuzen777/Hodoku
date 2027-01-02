@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- Hodoku app icon: Unfolded furoshiki cloth with rising arrow in Murasaki purple on the shared dark tile. -->
+  <!-- Hodoku app icon: Unfolded furoshiki cloth with rising arrow in violet on the shared dark tile. -->
   <rect x="64" y="64" width="896" height="896" rx="200" fill="#111111"/>
   <rect x="64" y="64" width="896" height="896" rx="200" fill="none" stroke="#404040" stroke-width="12"/>
-  <g fill="none" stroke="#c9a0e0" stroke-width="62" stroke-linecap="round" stroke-linejoin="round">
+  <g fill="none" stroke="#aaa3ff" stroke-width="62" stroke-linecap="round" stroke-linejoin="round">
     <path d="M512 832 L196 632 C262 630 330 600 370 554"/>
     <path d="M512 832 L828 632 C762 630 694 600 654 554"/>
     <path d="M370 554 L512 648 L654 554"/>

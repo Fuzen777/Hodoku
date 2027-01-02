@@ -70,7 +70,7 @@ When the destination itself is named `Game`, Smart places multiple items directl
 
 ## Branding and App Icon
 
-- Murasaki purple signature color (`#7e4a9e` Fill, `#c9a0e0` Text), matching the shared Fuzen design reference.
+- Violet signature color (`#5b50d6` Fill, `#aaa3ff` Text), the same as Karakuri and matching the shared Fuzen design reference.
 - Unfolded furoshiki cloth with rising arrow icon on the shared dark rounded tile (`#111111` fill, `#404040` border), optically tuned at 16 px, 24 px, and 32 px.
 
 ## Archive Browser

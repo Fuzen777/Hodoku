@@ -7,7 +7,7 @@ title: AGENTS
 
 ## Introduction
 
-- Hodoku is a Windows archive extraction utility (Rust core, windowless CLI, and Tauri 2 + React 19 desktop window) using Murasaki purple (`#7e4a9e` fill, `#c9a0e0` text) and shared Fuzen design rules.
+- Hodoku is a Windows archive extraction utility (Rust core, windowless CLI, and Tauri 2 + React 19 desktop window) using violet (`#5b50d6` fill, `#aaa3ff` text, the same as Karakuri) and shared Fuzen design rules.
 
 ## Layout
 

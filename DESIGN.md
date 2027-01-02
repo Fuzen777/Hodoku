@@ -11,7 +11,7 @@ Inherits the workspace's shared [DESIGN](../../DESIGN.md). Where this file diffe
 
 | Declaration | Choice |
 | --- | --- |
-| Signature color | Murasaki purple (`#7e4a9e` Fill, `#c9a0e0` Text) |
+| Signature color | Violet (`#5b50d6` Fill, `#aaa3ff` Text), shared with Karakuri |
 | List density | Compact, so that Browse shows more files at once |
 | Icon set | Lucide |
 | Touch support | No |
@@ -22,5 +22,5 @@ Inherits the workspace's shared [DESIGN](../../DESIGN.md). Where this file diffe
 
 - **Concept**: Unfolded furoshiki cloth with rising arrow ("Cloth open, contents rising").
 - **Tile**: Shared `1024 × 1024` canvas, `64` inset (`896 × 896` rounded rectangle, `rx="200"`), `#111111` fill, `#404040` outline (`stroke-width="12"`).
-- **Glyph**: Monochrome `#c9a0e0` (Signature Text) line artwork with `stroke-width="62"` (optically thickened at `32 px` → `68`, `24 px` → `74`, and `16 px` → `86`).
+- **Glyph**: Monochrome `#aaa3ff` (Signature Text) line artwork with `stroke-width="62"` (optically thickened at `32 px` → `68`, `24 px` → `74`, and `16 px` → `86`).
 - **Source & Assets**: Regenerate via `node Scripts/Generate-Icons.mjs`.
