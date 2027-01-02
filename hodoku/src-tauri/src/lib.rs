@@ -49,7 +49,9 @@ use hodoku_core::work_ledger::{LEDGER_FILENAME, WorkLedger};
 use serde::Serialize;
 use tauri::utils::config::AppDirectoriesOverride;
 use tauri::window::{ProgressBarState, ProgressBarStatus};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, UserAttentionType, WebviewWindow};
+use tauri::{
+    AppHandle, Emitter, Manager, RunEvent, State, UserAttentionType, WebviewWindow, WindowEvent,
+};
 use tauri_plugin_fuzen_notifications::{
     AppIdentity, FuzenNotificationsExt, NotificationInput, NotificationTone, OVERLAY_LABEL,
 };
@@ -347,6 +349,10 @@ fn dispatch_job_events(app: &AppHandle, events: Vec<JobEvent>) {
         };
         let prefs = state.settings.get().notifications;
         let window = handle.get_webview_window("main");
+        // Hodoku is closing, and an alert would bring back the window that keeps it running.
+        if window.is_none() {
+            return;
+        }
         let is_visible = window
             .as_ref()
             .and_then(|w| w.is_visible().ok())
@@ -1645,7 +1651,13 @@ pub fn run() {
                     icon_svg: Some(APP_ICON.to_owned()),
                 })
                 .build(),
-        );
+        )
+        // The alert window stays hidden between two alerts, and would keep Hodoku running without a window.
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, WindowEvent::Destroyed) {
+                window.app_handle().fuzen_clear_notifications();
+            }
+        });
 
     if IS_DEV_BUILD {
         builder = builder.plugin(tauri_plugin_fuzen_dev::init());
